@@ -1,0 +1,20 @@
+<header class="page-head">
+  <div>
+    <h2>Ask local AI</h2>
+    <p class="muted">{{ kind|capitalize }} &middot; <span class="mono break">{{ key }}</span></p>
+  </div>
+</header>
+{% if ai_ready %}
+<div id="ai-context-answer">
+  <form hx-post="/ai/context/ask"
+        hx-target="#ai-context-answer" hx-swap="innerHTML">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="key" value="{{ key }}">
+    <input type="search" name="question" maxlength="300" required
+           placeholder="Ask about this {{ kind }}&hellip;" style="min-width:320px">
+    <button class="ghost small" type="submit">Ask locally</button>
+  </form>
+</div>
+{% else %}
+<p class="muted">Local AI is off. Enable it in <a href="/settings#ai">Settings</a>.</p>
+{% endif %}

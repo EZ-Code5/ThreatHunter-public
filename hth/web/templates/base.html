@@ -95,6 +95,10 @@
   </div>
 </div>
 
+<div id="ai-progress" class="ai-progress" role="status" aria-live="polite">
+  <span class="spinner" aria-hidden="true"></span> Asking local AI&hellip;
+</div>
+
 <script>
   document.body.addEventListener('htmx:configRequest', function (evt) {
     evt.detail.headers['X-HTH-CSRF'] = '{{ csrf_token }}';
@@ -102,6 +106,24 @@
   document.body.addEventListener('htmx:responseError', function (evt) {
     console.error('request failed', evt.detail);
   });
+
+  (function () {
+    var aiProgress = document.getElementById('ai-progress');
+    function isAiRequest(path) {
+      return /\/ai\/|\/ask|\/explain/.test(path || '');
+    }
+    function showAiWaiting(evt) {
+      var path = evt.detail.pathInfo && evt.detail.pathInfo.requestPath;
+      if (aiProgress && isAiRequest(path)) aiProgress.classList.add('show');
+    }
+    function hideAiWaiting() {
+      if (aiProgress) aiProgress.classList.remove('show');
+    }
+    document.body.addEventListener('htmx:beforeRequest', showAiWaiting);
+    document.body.addEventListener('htmx:afterRequest', hideAiWaiting);
+    document.body.addEventListener('htmx:sendError', hideAiWaiting);
+    document.body.addEventListener('htmx:timeout', hideAiWaiting);
+  })();
 
   (function () {
     var nav = document.querySelector('.sidebar nav');

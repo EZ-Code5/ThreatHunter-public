@@ -41,17 +41,16 @@
     <span class="muted small">first seen, oldest first</span>
   </div>
   <ol class="incident-timeline">
-    {% for member in members %}
+    {% for item in timeline_rows %}
     <li>
-      <span class="muted nowrap small">{{ member['first_seen'] }}</span>
-      <span class="sev sev-{{ member['severity'] }}">{{ member['severity'] }}</span>
-      <a href="/findings?q={{ member['title']|urlencode }}">{{ member['title'] }}</a>
-      <span class="muted small">
-        {{ member['module'] }} &middot; {{ member['status'] }}
-        {% if member['last_seen'] != member['first_seen'] %}
-        &middot; last {{ member['last_seen'] }}
-        {% endif %}
-      </span>
+      <span class="muted nowrap small">{{ item['ts'] }}</span>
+      {% if item['kind'] == 'finding' %}
+      <span class="sev sev-{{ item['severity'] }}">{{ item['severity'] }}</span>
+      {% else %}
+      <span class="pill idle">{{ item['kind'] }}</span>
+      {% endif %}
+      <span>{{ item['title'] }}</span>
+      <span class="muted small">{{ item['detail'] }}</span>
     </li>
     {% endfor %}
   </ol>

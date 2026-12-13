@@ -41,7 +41,7 @@
   <table class="grid sortable">
     <thead>
       <tr>
-        <th>Rule</th><th>Namespace</th><th>Tags</th><th>Enabled</th>
+        <th>Rule</th><th>Namespace</th><th>Tags</th><th>ATT&amp;CK</th><th>Enabled</th>
         <th>Matches</th><th>Last match</th><th>Action</th>
       </tr>
     </thead>
@@ -52,6 +52,13 @@
         <td class="muted small">{{ row['namespace'] or '-' }}</td>
         <td class="muted small" title="{{ row['tags'] }}">
           {{ row['tags']|truncate(70) if row['tags'] else '-' }}
+        </td>
+        <td>
+          {% for technique in yara_attack.get(row['name'], []) %}
+          <span class="pill attck" title="{{ technique.name }}">{{ technique.id }}</span>
+          {% else %}
+          <span class="muted small">-</span>
+          {% endfor %}
         </td>
         <td>
           {% if row['enabled'] %}

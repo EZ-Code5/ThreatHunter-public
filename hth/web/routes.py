@@ -732,6 +732,46 @@ def ask_triage_group(
     )
 
 
+@router.get("/ai/context/panel", response_class=HTMLResponse)
+def ai_context_panel(request: Request, kind: str = "", key: str = "") -> HTMLResponse:
+    if kind not in {"domain", "software", "certificate"} or not key.strip():
+        return HTMLResponse("Unknown context", status_code=400)
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ask_context.html",
+        {"kind": kind, "key": key.strip(), "ai_ready": assistant.configured(settings)},
+    )
+
+
+@router.post("/ai/context/ask")
+def ai_context_ask(
+    request: Request,
+    kind: str = Form(""),
+    key: str = Form(""),
+    question: str = Form(""),
+    refresh: str | None = Form(None),
+) -> HTMLResponse:
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.answer_context(
+                conn, kind, key, question, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_context.html",
+        {"result": result, "kind": kind, "key": key, "question": question},
+    )
+
+
 @router.get("/findings/{finding_id}/ai", response_class=HTMLResponse)
 def finding_ai_panel(request: Request, finding_id: int) -> HTMLResponse:
     with db.session() as conn:
@@ -902,12 +942,41 @@ def incident_detail(request: Request, incident_id: str) -> HTMLResponse:
             incident["members"],
             key=lambda item: (str(item["first_seen"] or ""), int(item["id"])),
         )
+        earliest = min(str(item["first_seen"] or "") for item in members)
+        latest = max(str(item["last_seen"] or "") for item in members)
+        related = [
+            event
+            for event in timeline.events(conn, days=None, limit=300)
+            if event["kind"] != "finding" and earliest <= event["ts"] <= latest
+        ][:40]
+        timeline_rows = [
+            {
+                "ts": str(item["first_seen"] or ""),
+                "kind": "finding",
+                "title": item["title"],
+                "detail": f"{item['module']} · {item['status']}",
+                "severity": item["severity"],
+            }
+            for item in members
+        ]
+        timeline_rows += [
+            {
+                "ts": event["ts"],
+                "kind": event["kind"],
+                "title": event["title"],
+                "detail": event["detail"],
+                "severity": "",
+            }
+            for event in related
+        ]
+        timeline_rows.sort(key=lambda item: item["ts"])
     return _render(
         request,
         "incident_detail.html",
         page="incidents",
         incident=incident,
         members=members,
+        timeline_rows=timeline_rows,
         ai_ready=assistant.configured(settings),
     )
 
@@ -1625,6 +1694,9 @@ def yara_rules_page(
             offset=(page - 1) * per_page,
         )
         matched_count = yaraforge.rule_count(conn, only_matched=True)
+        yara_attack = {
+            row["name"]: attack.for_yara_tags(row["tags"]) for row in rows
+        }
     return _render(
         request,
         "yara_rules.html",
@@ -1637,6 +1709,7 @@ def yara_rules_page(
         pages=pages,
         pack=pack,
         matched_count=matched_count,
+        yara_attack=yara_attack,
         ai_ready=assistant.configured(settings),
     )
 
@@ -1966,6 +2039,7 @@ def software_page(
         uninstall_active = jobs.active_job(conn, "software_uninstall")
         updates = software_update.recent(conn)
         uninstalls = software_uninstall.recent(conn)
+        settings = config.all_settings(conn)
     inventory = software.build_inventory(apps, update_rows)
     counts = {
         "installed": sum(1 for row in inventory if row["origin"] == "arp"),
@@ -1994,6 +2068,7 @@ def software_page(
         query=q or "",
         needs_update=bool(needs_update),
         only_unknown=bool(unknown),
+        ai_ready=assistant.configured(settings),
     )
 
 
@@ -2164,6 +2239,7 @@ def domains_page(
         rows = domains.observed(conn, days=window, query=q)
         stats = domains.stats(conn)
         otx_active = jobs.active_job(conn, "otx_domains")
+        settings = config.all_settings(conn)
     return _render(
         request,
         "domains.html",
@@ -2174,6 +2250,7 @@ def domains_page(
         query=q or "",
         otx_active=otx_active,
         otx_ready=bool(secrets.get_secret("otx_api_key")),
+        ai_ready=assistant.configured(settings),
     )
 
 
@@ -2226,6 +2303,7 @@ def certificates_page(request: Request) -> HTMLResponse:
         rows = certificates.rows(conn)
         stats = certificates.stats(conn)
         active = jobs.active_job(conn, "certificates")
+        settings = config.all_settings(conn)
     return _render(
         request,
         "certificates.html",
@@ -2233,6 +2311,7 @@ def certificates_page(request: Request) -> HTMLResponse:
         rows=rows,
         stats=stats,
         active=active,
+        ai_ready=assistant.configured(settings),
     )
 
 

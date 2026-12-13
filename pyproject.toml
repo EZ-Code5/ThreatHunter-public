@@ -1,6 +1,6 @@
 [project]
 name = "home-threat-hunter"
-version = "1.30.0"
+version = "1.31.0"
 description = "Local, defensive threat-hunting dashboard for a single Windows 11 PC."
 requires-python = ">=3.12"
 

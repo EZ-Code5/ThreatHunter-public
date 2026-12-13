@@ -220,3 +220,29 @@ def test_explain_yara_rule_name_caches(conn):
     assert first["text"] == "Local test explanation."
     assert second["cached"] is True
     assert calls.count("/v1/chat/completions") == 1
+
+
+def test_answer_context_caches_for_a_domain(conn):
+    conn.execute(
+        "INSERT INTO dns_history (name, resolved_ip, first_seen, last_seen)"
+        " VALUES ('example.test', '203.0.113.10', 'now', 'now')"
+    )
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.answer_context(
+            conn, "domain", "example.test", "Where did this resolve?", SETTINGS, client=client
+        )
+        second = assistant.answer_context(
+            conn, "domain", "example.test", "Where did this resolve?", SETTINGS, client=client
+        )
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1
+
+
+def test_answer_context_rejects_unknown_kind(conn):
+    with pytest.raises(ValueError, match="unknown context"):
+        assistant.answer_context(conn, "bogus", "x", "why?", SETTINGS)

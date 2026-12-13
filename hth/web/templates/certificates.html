@@ -43,7 +43,7 @@
   {% if rows %}
   <table class="grid sortable">
     <thead>
-      <tr><th>Store</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>First seen</th><th>Last seen</th><th>State</th></tr>
+      <tr><th>Store</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>First seen</th><th>Last seen</th><th>State</th><th></th></tr>
     </thead>
     <tbody>
       {% for row in rows %}
@@ -57,6 +57,14 @@
         <td>
           {% if row['present'] %}<span class="pill ok">present</span>
           {% else %}<span class="pill idle">removed</span>{% endif %}
+        </td>
+        <td>
+          {% if ai_ready %}
+          <button class="ghost small ai-icon" type="button"
+                  hx-get="/ai/context/panel?kind=certificate&amp;key={{ row['thumbprint']|urlencode }}"
+                  hx-target="#drawer-body" hx-swap="innerHTML" hx-on:click="hthOpenDrawer()"
+                  title="Ask local AI about this certificate">&#10022; AI</button>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

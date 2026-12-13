@@ -10,6 +10,7 @@ the evidence, so no schema change is needed.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,7 +68,52 @@ COMMAND_TECHNIQUES: dict[str, tuple[Technique, ...]] = {
     "lolbin_cmd_chain": (T("T1059.003", "Windows Command Shell"),),
 }
 
-#: Event-log rule -> technique.
+YARA_TAG_TECHNIQUES: dict[str, tuple[Technique, ...]] = {
+    "ransomware": (T("T1486", "Data Encrypted for Impact"),),
+    "ransom": (T("T1486", "Data Encrypted for Impact"),),
+    "encrypt": (T("T1486", "Data Encrypted for Impact"),),
+    "downloader": (T("T1105", "Ingress Tool Transfer"),),
+    "dropper": (T("T1105", "Ingress Tool Transfer"),),
+    "loader": (T("T1105", "Ingress Tool Transfer"),),
+    "powershell": (T("T1059.001", "PowerShell"),),
+    "credential": (T("T1555", "Credentials from Password Stores"),),
+    "stealer": (T("T1555", "Credentials from Password Stores"),),
+    "keylogger": (T("T1056.001", "Keylogging"),),
+    "rat": (T("T1219", "Remote Access Software"),),
+    "remote_access": (T("T1219", "Remote Access Software"),),
+    "rmm": (T("T1219", "Remote Access Software"),),
+    "miner": (T("T1496", "Resource Hijacking"),),
+    "mining": (T("T1496", "Resource Hijacking"),),
+    "webshell": (T("T1505.003", "Web Shell"),),
+    "injection": (T("T1055", "Process Injection"),),
+    "inject": (T("T1055", "Process Injection"),),
+    "sandbox": (T("T1497", "Virtualization/Sandbox Evasion"),),
+    "anti_vm": (T("T1497", "Virtualization/Sandbox Evasion"),),
+    "exfiltration": (T("T1041", "Exfiltration Over C2 Channel"),),
+    "c2": (T("T1071", "Application Layer Protocol"),),
+    "beacon": (T("T1071", "Application Layer Protocol"),),
+}
+
+
+def for_yara_tags(tags: Any) -> list[Technique]:
+    """Conservative tag -> technique mapping for a YARA rule."""
+    if isinstance(tags, str):
+        try:
+            parsed = json.loads(tags)
+            tags = parsed if isinstance(parsed, list) else tags.split(",")
+        except ValueError:
+            tags = tags.split(",")
+    if not isinstance(tags, list):
+        return []
+    found: list[Technique] = []
+    for raw in tags:
+        token = str(raw or "").strip().lower().replace("-", "_").replace(" ", "_")
+        for technique in YARA_TAG_TECHNIQUES.get(token, ()):
+            if technique not in found:
+                found.append(technique)
+    return sorted(found, key=lambda item: item.id)
+
+
 EVENT_TECHNIQUES: dict[str, tuple[Technique, ...]] = {
     "log_cleared": (T("T1070.001", "Clear Windows Event Logs"),),
     "log_cleared_legacy": (T("T1070.001", "Clear Windows Event Logs"),),

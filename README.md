@@ -158,10 +158,11 @@ retried twice with exponential backoff (honouring `Retry-After` when sent), so a
 shared free-tier quota does not silently cost you a lookup. URLhaus adds active/recent
 hostnames from its small hostfile export, using the same abuse.ch key and a Settings toggle.
 
-**YARA rules** (`/yara-rules`) — all 5,000+ Forge rules in one searchable, paginated table
-(rule name, namespace, tags, match count, last match) with Mute/Enable per rule. The Threat
-scan summary cards are links: **YARA rules** opens this list, **DNS names** opens Observed
-domains, and **Indicators** jumps to the Intel sources panel.
+**YARA rules** (`/yara-rules`) - all 5,000+ Forge rules in one searchable, paginated table
+(rule name, namespace, tags, tag-derived ATT&CK techniques, match count, last match) with
+Mute/Enable and **Ask AI** per rule. The Threat scan summary cards are links: **YARA rules**
+opens this list, **DNS names** opens Observed domains, and **Indicators** jumps to the Intel
+sources panel.
 
 **Quarantine** — files are sealed with DPAPI (unreadable to other accounts, not
 executable), verified by re-deriving the hash *before* the original is removed,
@@ -231,8 +232,9 @@ and Refresh & scan.
 
 **Local AI (optional)** - a finding's evidence drawer has **Explain locally** and **Ask
 locally**, plus **Benign vs malicious**, **What to check next** and **Explain matched YARA rule**
-where a threat-scan finding has a rule. Each Findings row, event-log finding and YARA rule also
-has a small **AI** action that opens the same drawer. Ask locally answers from that finding's
+where a threat-scan finding has a rule. Each Findings row, event-log finding, YARA rule, domain,
+software package and certificate also has a small **AI** action that opens the same drawer, with a
+spinner while the request is in flight. Ask locally answers from that finding's
 evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
 or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
 dashboard has **Today's brief** plus **What changed since yesterday?** from the deterministic
@@ -303,7 +305,8 @@ a colour.
 
 **Incidents** (`/incidents`) - open findings correlated by a shared path, hash, IP, domain,
 service, task or extension. Stock system paths, common host binaries and hash-only hubs are
-filtered out. Each incident has an oldest-first timeline, an AI explanation, and an expected-key
+filtered out. Each incident has a merged oldest-first timeline of member findings plus scans, jobs,
+actions, certificate changes, CIS and watchlist events, an AI explanation, and an expected-key
 allowlist for benign shared entities.
 
 **Reversible hardening** (`/hardening`) - nine changes: disable LLMNR, AutoPlay/AutoRun,

@@ -160,6 +160,12 @@
       </td>
       <td>
         <div class="action-cell">
+          {% if ai_ready %}
+          <button class="ghost small ai-icon" type="button"
+                  hx-get="/ai/context/panel?kind=software&amp;key={{ (row['package_id'] or row['name'])|urlencode }}"
+                  hx-target="#drawer-body" hx-swap="innerHTML" hx-on:click="hthOpenDrawer()"
+                  title="Ask local AI about this package">&#10022; AI</button>
+          {% endif %}
           {% if row['update'] %}
           <form hx-post="/software/update" hx-swap="none"
                 hx-confirm="Install {{ row['update']['available'] }} over {{ row['version'] or 'the unknown version' }} with winget? This cannot be undone from the app.">

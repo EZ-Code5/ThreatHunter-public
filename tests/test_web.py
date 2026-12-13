@@ -669,12 +669,17 @@ def test_incident_detail_page_and_expected_entity(authed):
                 " VALUES (?, ?, 'low', ?, 'd', ?, 'x', 'new', 'now', 'now', 1)",
                 (key, module, title, '{"path": "C:\\\\Tools\\\\evil.exe"}'),
             )
+        conn.execute(
+            "INSERT INTO jobs (kind, state, created_at, started_at, finished_at, message)"
+            " VALUES ('audit', 'done', 'now', 'now', 'now', 'audit complete')"
+        )
     with db.session() as conn:
         clusters = build_incidents(conn)
     incident = clusters[0]
     detail = authed.get(f"/incidents/{incident['id']}")
     assert detail.status_code == 200
     assert "Incident timeline" in detail.text
+    assert "audit: done" in detail.text
     entity = incident["shared"][0]
     ignored = authed.post(
         "/incidents/ignore", data={"entity": entity}, headers={"x-hth-csrf": CSRF}
@@ -688,7 +693,7 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
         seed_run_key_finding(conn)
         conn.execute(
             "INSERT OR REPLACE INTO yara_rules (name, namespace, tags, enabled, matches)"
-            " VALUES ('HTH_AI_Icon', 'test', '[]', 1, 0)"
+            " VALUES ('HTH_AI_Icon', 'test', '[\"ransomware\"]', 1, 0)"
         )
         conn.execute(
             "INSERT INTO findings (dedupe_key, module, severity, title, description,"
@@ -696,16 +701,52 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
             " VALUES ('event-ai-icon', 'eventlog', 'low', 'Event log finding', 'd', '{}',"
             " 'x', 'new', 'now', 'now', 1)"
         )
+        conn.execute(
+            "INSERT INTO dns_history (name, resolved_ip, first_seen, last_seen)"
+            " VALUES ('icon.example', '203.0.113.5',"
+            " strftime('%Y-%m-%dT%H:%M:%S+00:00','now'),"
+            " strftime('%Y-%m-%dT%H:%M:%S+00:00','now'))"
+        )
+        conn.execute(
+            "INSERT INTO software (package_id, name, installed, available, source,"
+            " first_seen, last_seen) VALUES ('HTH.Icon', 'Icon App', '1.0', '1.1',"
+            " 'winget', 'now', 'now')"
+        )
+        conn.execute(
+            "INSERT INTO certificates (store, thumbprint, subject, issuer, not_after,"
+            " first_seen, last_seen, present, baseline) VALUES ('Root', 'abc123',"
+            " 'CN=Icon', 'CN=Issuer', '2030-01-01', 'now', 'now', 1, 0)"
+        )
         enable_local_ai(conn)
     assert "Ask local AI about this finding" in authed.get("/findings").text
     assert "Ask AI" in authed.get("/yara-rules").text
+    assert "T1486" in authed.get("/yara-rules").text
     assert "Ask local AI about this event finding" in authed.get("/event-logs").text
+    assert "Ask local AI about this domain" in authed.get("/domains").text
+    assert "Ask local AI about this package" in authed.get("/software").text
+    assert "Ask local AI about this certificate" in authed.get("/certificates").text
+    assert 'id="ai-progress"' in authed.get("/").text
 
 
 def test_anomaly_explanation_is_soft_when_ai_is_off(authed):
     with db.session() as conn:
         config.set_setting(conn, "ai_enabled", False)
     response = authed.post("/ai/anomalies", headers={"x-hth-csrf": CSRF})
+    assert response.status_code == 200
+    assert "Local AI unavailable" in response.text
+
+
+def test_context_panel_and_ask_are_soft_when_ai_is_off(authed):
+    with db.session() as conn:
+        config.set_setting(conn, "ai_enabled", False)
+    panel = authed.get("/ai/context/panel?kind=domain&key=icon.example")
+    assert panel.status_code == 200
+    assert "Local AI is off" in panel.text
+    response = authed.post(
+        "/ai/context/ask",
+        data={"kind": "domain", "key": "icon.example", "question": "Where did it resolve?"},
+        headers={"x-hth-csrf": CSRF},
+    )
     assert response.status_code == 200
     assert "Local AI unavailable" in response.text
 
