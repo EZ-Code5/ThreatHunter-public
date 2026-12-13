@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}YARA rules &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>YARA rules</h1>
+    <p class="muted">
+      {{ pack.rule_count }} rules from Forge {{ pack.version }}. Search all {{ total }}
+      matching rule{{ '' if total == 1 else 's' }} here; muted rules are still compiled but
+      ignored during matching.
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button ghost" href="/threat-scan">Back to threat scan</a>
+    <form hx-post="/jobs/yara_update" hx-swap="none">
+      <button class="primary" type="submit">Update rules</button>
+    </form>
+  </div>
+</header>
+
+<form class="filters" method="get" action="/yara-rules">
+  <input type="search" name="q" value="{{ query }}" placeholder="Filter by rule, namespace or tag…"
+         style="min-width:300px">
+  <label class="check">
+    <input type="checkbox" name="matched" value="1" {% if only_matched %}checked{% endif %}>
+    Only matched ({{ matched_count }})
+  </label>
+  <button class="ghost" type="submit">Filter</button>
+  <a class="link small" href="/yara-rules">reset</a>
+  <span class="spacer"></span>
+  <span class="muted small">{{ total }} shown</span>
+</form>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Rule list</h2>
+    <span class="muted small">page {{ current_page }} of {{ pages }}</span>
+  </div>
+  {% if rows %}
+  <table class="grid sortable">
+    <thead>
+      <tr>
+        <th>Rule</th><th>Namespace</th><th>Tags</th><th>Enabled</th>
+        <th>Matches</th><th>Last match</th><th>Action</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr class="{% if not row['enabled'] %}row-disabled{% endif %}">
+        <td class="mono small">{{ row['name'] }}</td>
+        <td class="muted small">{{ row['namespace'] or '-' }}</td>
+        <td class="muted small" title="{{ row['tags'] }}">
+          {{ row['tags']|truncate(70) if row['tags'] else '-' }}
+        </td>
+        <td>
+          {% if row['enabled'] %}
+          <span class="pill ok">enabled</span>
+          {% else %}
+          <span class="pill idle">muted</span>
+          {% endif %}
+        </td>
+        <td class="mono">{{ row['matches'] }}</td>
+        <td class="muted nowrap small">{{ row['last_matched'] or '-' }}</td>
+        <td>
+          <form hx-post="/threat-scan/rules" hx-swap="none">
+            <input type="hidden" name="name" value="{{ row['name'] }}">
+            <input type="hidden" name="enable" value="{{ '0' if row['enabled'] else '1' }}">
+            <button class="ghost small" type="submit">
+              {{ 'Mute' if row['enabled'] else 'Enable' }}
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <nav class="pagination" aria-label="Rule pages">
+    {% if current_page > 1 %}
+    <a class="button ghost small" href="/yara-rules?q={{ query|urlencode }}&amp;matched={{ 1 if only_matched else 0 }}&amp;page={{ current_page - 1 }}">Previous</a>
+    {% endif %}
+    <span class="muted small">Page {{ current_page }} of {{ pages }}</span>
+    {% if current_page < pages %}
+    <a class="button ghost small" href="/yara-rules?q={{ query|urlencode }}&amp;matched={{ 1 if only_matched else 0 }}&amp;page={{ current_page + 1 }}">Next</a>
+    {% endif %}
+  </nav>
+  {% else %}
+  <p class="empty">No rules match the current filter.</p>
+  {% endif %}
+</section>
+{% endblock %}

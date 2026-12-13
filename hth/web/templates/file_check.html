@@ -1,0 +1,171 @@
+{% extends "base.html" %}
+{% block title %}File check &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>File check</h1>
+    <p class="muted">
+      Hashes, real file type, Authenticode signature and hash reputation. The file is never
+      uploaded anywhere - only its SHA-256 is looked up.
+    </p>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Check a file</h2>
+    <span class="muted small">
+      VirusTotal: {{ 'key set' if vt_ready else 'not configured' }} &middot;
+      MalwareBazaar: {{ 'key set' if mb_ready else 'not configured' }}
+    </span>
+  </div>
+
+  <form class="inline-form" hx-post="/file-check" hx-swap="none">
+    <input type="text" name="path" placeholder="Paste a full path, e.g. C:\Users\you\Downloads\setup.exe" size="70">
+    <button class="primary small" type="submit">Check</button>
+  </form>
+
+  <form id="dropzone" class="dropzone" hx-post="/file-check/upload" hx-encoding="multipart/form-data" hx-swap="none">
+    <input type="file" name="file" id="file-input">
+    <label for="file-input" class="dropzone-label">
+      <strong>Drag a file here</strong> or click to choose one.
+      <span class="muted small">
+        The browser cannot reveal the real path, so the file is copied into the app's cache,
+        analysed, then deleted. Max {{ max_mb }} MB.
+      </span>
+    </label>
+  </form>
+</section>
+
+<div id="fc-body">
+  {% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+  <div class="banner ok">
+    Checking... {{ active['message'] or 'starting' }} ({{ active['progress'] }}/{{ active['total'] or '?' }})
+  </div>
+  <div hx-get="/file-check?job={{ active['id'] }}" hx-trigger="every 2s"
+       hx-select="#fc-body" hx-target="#fc-body" hx-swap="outerHTML"></div>
+  {% elif active and active['state'] == 'failed' %}
+  <div class="banner err">Check failed: {{ active['error'] or 'unknown error' }}</div>
+  {% endif %}
+
+  {% if selected %}
+  <section class="panel">
+    <div class="panel-head">
+      <h2>{{ selected['path'] }}</h2>
+      <span class="pill {% if selected['verdict'] == 'clean' %}ok{% elif selected['verdict'] == 'malicious' %}fail{% elif selected['verdict'] == 'suspicious' %}warn{% endif %}">
+        {{ selected['verdict'] }}
+      </span>
+    </div>
+
+    {% if not selected_present %}
+    <div class="banner warn">
+      This is a <strong>past result</strong>: the file no longer exists at that path. It may have
+      been quarantined, deleted, or it was a temporary file. Nothing is being reported right now.
+    </div>
+    {% endif %}
+
+    <table class="kv">
+      <tr><th>Size</th><td>{{ selected['size'] }} bytes</td></tr>
+      <tr><th>Real type</th><td>{{ selected['filetype'] }}</td></tr>
+      <tr><th>Signature</th>
+        <td>
+          {% if selected['sig_status'] %}
+          <span class="pill {% if selected['sig_status'] == 'valid' %}ok{% elif selected['sig_status'] in ['unsigned','invalid','untrusted'] %}fail{% endif %}">
+            {{ selected['sig_status'] }}
+          </span>
+          {% if selected['signer'] %}<span class="muted small">{{ selected['signer'] }}</span>{% endif %}
+          {% else %}
+          <span class="muted">not applicable to this file type</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><th>SHA-256</th><td class="mono small">{{ selected['sha256'] or '-' }}</td></tr>
+      <tr><th>SHA-1</th><td class="mono small">{{ selected['sha1'] or '-' }}</td></tr>
+      <tr><th>MD5</th><td class="mono small">{{ selected['md5'] or '-' }}</td></tr>
+      <tr><th>VirusTotal</th>
+        <td>
+          {% if selected['vt_positives'] is not none %}
+            {{ selected['vt_positives'] }} / {{ selected['vt_total'] or '?' }} engines
+            {% if selected['vt_names'] %}<span class="muted small">{{ selected['vt_names']|truncate(120) }}</span>{% endif %}
+          {% else %}
+            <span class="muted">not configured</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><th>MalwareBazaar</th>
+        <td>
+          {% if selected['mb_family'] %}
+            <span class="pill fail">{{ selected['mb_family'] }}</span>
+            {% if selected['mb_first_seen'] %}<span class="muted small">first seen {{ selected['mb_first_seen'] }}</span>{% endif %}
+          {% elif selected['mb_tags'] and selected['mb_tags'] != '[]' %}
+            <span class="muted small">{{ selected['mb_tags'] }}</span>
+          {% else %}
+            <span class="muted">no record</span>
+          {% endif %}
+        </td>
+      </tr>
+      <tr><th>Checked</th><td class="muted small">{{ selected['created_at'] }}</td></tr>
+    </table>
+
+    <details class="evidence">
+      <summary>raw detail</summary>
+      <pre>{{ selected['detail'] }}</pre>
+    </details>
+
+    <div class="form-actions" style="margin-top:12px">
+      <form hx-post="/quarantine" hx-swap="none"
+            hx-confirm="Quarantine this file? It is encrypted, removed from its original location, and can be restored from the audit log.">
+        <input type="hidden" name="path" value="{{ selected['path'] }}">
+        <input type="hidden" name="next" value="/file-check">
+        <input type="hidden" name="reason" value="file check: {{ selected['verdict'] }}">
+        <button class="ghost small" type="submit">Quarantine this file</button>
+      </form>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if rows %}
+  <section class="panel">
+    <div class="panel-head"><h2>Recent checks</h2></div>
+    <table class="grid compact">
+      <thead><tr><th>Verdict</th><th>File</th><th>Type</th><th>Signature</th><th>VT</th><th>Checked</th></tr></thead>
+      <tbody>
+        {% for row in rows %}
+        <tr>
+          <td><span class="pill {% if row['verdict'] == 'clean' %}ok{% elif row['verdict'] == 'malicious' %}fail{% elif row['verdict'] == 'suspicious' %}warn{% endif %}">{{ row['verdict'] }}</span></td>
+          <td class="mono small ellipsis" title="{{ row['path'] }}">
+            {{ row['path'] }}
+            {% if not present.get(row['id'], True) %}<span class="pill idle">missing</span>{% endif %}
+          </td>
+          <td class="muted small">{{ row['filetype'] }}</td>
+          <td class="muted small">{{ row['sig_status'] or '-' }}</td>
+          <td class="muted small">{{ row['vt_positives'] if row['vt_positives'] is not none else '-' }}</td>
+          <td class="muted nowrap small">{{ row['created_at'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+  {% endif %}
+</div>
+
+<script>
+  // Dragging a file over the zone selects it; htmx then posts the form.
+  const zone = document.getElementById('dropzone');
+  const input = document.getElementById('file-input');
+  if (zone && input) {
+    zone.addEventListener('dragover', (event) => { event.preventDefault(); zone.classList.add('dragging'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('dragging'));
+    zone.addEventListener('drop', (event) => {
+      event.preventDefault();
+      zone.classList.remove('dragging');
+      if (event.dataTransfer.files.length) {
+        input.files = event.dataTransfer.files;
+        htmx.trigger(zone, 'submit');
+      }
+    });
+    input.addEventListener('change', () => { if (input.files.length) htmx.trigger(zone, 'submit'); });
+  }
+</script>
+{% endblock %}

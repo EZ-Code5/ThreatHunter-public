@@ -1,0 +1,38 @@
+<div class="map-canvas">
+  <div class="map-land"></div>
+  <svg class="map-svg" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet"
+       role="img" aria-label="World map of this PC's public connections">
+    {% for arc in view['arcs'] %}
+    <path class="map-arc" d="{{ arc['d'] }}"></path>
+    {% endfor %}
+    {% for node in view['nodes'] %}
+    <circle class="map-ring" cx="{{ node['x'] }}" cy="{{ node['y'] }}" r="{{ node['radius'] + 5 }}"></circle>
+    <circle class="map-dot" cx="{{ node['x'] }}" cy="{{ node['y'] }}" r="{{ node['radius'] }}">
+      <title>{{ node['name'] }}: {{ node['count'] }} connection(s)</title>
+    </circle>
+    {% if node['label'] %}
+    <text class="map-label"
+          x="{{ node['x'] + (node['radius'] + 5) * (1 if node['x'] < 840 else -1) }}"
+          y="{{ node['y'] - node['radius'] - 4 }}"
+          text-anchor="{{ 'start' if node['x'] < 840 else 'end' }}">
+      {{ node['name']|truncate(20, true, '…') }}
+    </text>
+    {% endif %}
+    {% endfor %}
+    {% if view['home'] %}
+    <circle class="map-ring" cx="{{ view['home']['x'] }}" cy="{{ view['home']['y'] }}" r="9"></circle>
+    <circle class="map-dot map-dot-home" cx="{{ view['home']['x'] }}" cy="{{ view['home']['y'] }}" r="5">
+      <title>This PC</title>
+    </circle>
+    {% endif %}
+  </svg>
+  {% if not view['nodes'] %}
+  <div class="map-empty">
+    {% if not geo_enabled %}
+      Location mapping is off in Settings.
+    {% else %}
+      No public connections recorded yet. Press "Refresh map".
+    {% endif %}
+  </div>
+  {% endif %}
+</div>

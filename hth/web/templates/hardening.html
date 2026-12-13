@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Hardening &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Reversible hardening</h1>
+    <p class="muted">
+      Nine settings that make this PC harder to abuse. The exact registry or audit-policy
+      change is shown before you press anything; each one needs administrator approval, writes
+      a JSON backup first, and can be restored from the audit log.
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button ghost" href="/cis">CIS baseline</a>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner warn">
+  {{ active['message'] or 'waiting for administrator approval…' }}
+</div>
+{% endif %}
+
+<div class="banner ok">
+  Nothing here runs automatically. If the UAC prompt is cancelled, no change is made.
+  This page only touches the values below - never the firewall, UAC or Defender.
+</div>
+
+<div class="hard-grid">
+  {% for card in cards %}
+  <section class="panel hard-card {% if card['applied'] %}hard-applied{% endif %}">
+    <div class="panel-head">
+      <h2>{{ card['title'] }}</h2>
+      {% if card['applied'] %}
+      <span class="pill ok">applied</span>
+      {% else %}
+      <span class="pill idle">not applied</span>
+      {% endif %}
+    </div>
+    <p class="strong" style="margin:0 0 6px">{{ card['summary'] }}</p>
+    <p class="muted small" style="margin:0 0 10px">{{ card['why'] }}</p>
+
+    <div class="stat-line"><span>Current state</span><strong>{{ card['current'] }}</strong></div>
+    {% if card['audit_policy'] %}
+    <div class="stat-line"><span>Audit policy</span><strong>{{ card['audit_policy'] }}</strong></div>
+    {% endif %}
+
+    <p class="muted small" style="margin:10px 0 4px">Exact change:</p>
+    <pre class="guide-command">{% for line in card['preview'] %}{{ line }}
+{% endfor %}</pre>
+    {% if card['caveat'] %}
+    <p class="muted small">{{ card['caveat'] }}</p>
+    {% endif %}
+
+    {% if card['applied'] %}
+      {% if card['last_action'] %}
+      <form class="hard-form" hx-post="/actions/{{ card['last_action']['id'] }}/undo" hx-swap="none">
+        <input type="hidden" name="next" value="/hardening">
+        <button class="ghost" type="submit">Restore the previous value</button>
+      </form>
+      <p class="muted small" style="margin:6px 0 0">
+        Applied {{ card['last_action']['ts']|age }} · action #{{ card['last_action']['id'] }}.
+        Restoring also asks for administrator approval.
+      </p>
+      {% endif %}
+    {% else %}
+    <form class="hard-form" hx-post="/hardening/apply" hx-swap="none">
+      <input type="hidden" name="action" value="{{ card['key'] }}">
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required>
+        I understand this changes a system setting and will approve the UAC prompt.
+      </label>
+      <button class="primary" type="submit">Apply with administrator approval</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+
+<p class="muted small">
+  Restores are available from the Audit log too. The backup JSON is written under the app's
+  backup folder before the first change, so a value that was absent is removed again rather
+  than replaced with a guess.
+</p>
+{% endblock %}

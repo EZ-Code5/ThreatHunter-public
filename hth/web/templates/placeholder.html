@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ description }}</p>
+  </div>
+</header>
+
+<section class="panel placeholder">
+  <span class="pill">planned</span>
+  <p>
+    This module is scheduled for a later phase. The navigation entry is here now so the
+    application shell is stable, and so an unfinished module can never break the working ones.
+  </p>
+  <p class="muted small">
+    Running modules today: Defender health, boot/driver/protocol posture, and the persistence auditor.
+  </p>
+</section>
+{% endblock %}

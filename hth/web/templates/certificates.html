@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Certificates &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Certificate stores</h1>
+    <p class="muted">
+      Read-only snapshots of the Windows trust stores. A new root or CA certificate is a
+      man-in-the-middle / corporate-proxy signal; removals are recorded for history. No TLS
+      traffic is intercepted.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/certificates" hx-swap="none">
+      <button class="primary" type="submit">Rescan stores</button>
+    </form>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ active['message'] or 'reading certificate stores…' }}</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Certificates seen</span>
+    <span class="card-value">{{ stats['total'] }}</span>
+    <span class="card-sub">across LocalMachine and CurrentUser stores</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Currently present</span>
+    <span class="card-value">{{ stats['present'] }}</span>
+    <span class="card-sub">removed entries stay in history</span>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Store contents</h2>
+    <span class="muted small">{{ rows|length }} recorded</span>
+  </div>
+  {% if rows %}
+  <table class="grid sortable">
+    <thead>
+      <tr><th>Store</th><th>Subject</th><th>Issuer</th><th>Expires</th><th>First seen</th><th>Last seen</th><th>State</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="mono small">{{ row['store'] }}</td>
+        <td class="small">{{ row['subject'] or '-' }}</td>
+        <td class="muted small">{{ row['issuer'] or '-' }}</td>
+        <td class="muted nowrap small">{{ row['not_after'] or '-' }}</td>
+        <td class="muted nowrap small">{{ row['first_seen']|age }}</td>
+        <td class="muted nowrap small">{{ row['last_seen']|age }}</td>
+        <td>
+          {% if row['present'] %}<span class="pill ok">present</span>
+          {% else %}<span class="pill idle">removed</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">
+    The first scan records a silent baseline. Later additions raise a medium finding for a root
+    or CA, and a low finding for the trusted-publisher store. Thumbprints are in the finding evidence.
+  </p>
+  {% else %}
+  <p class="empty">No certificate snapshot yet. Press “Rescan stores” (it is part of the full audit too).</p>
+  {% endif %}
+</section>
+{% endblock %}

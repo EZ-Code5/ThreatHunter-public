@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Scan run #{{ run['id'] }} &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Scan run #{{ run['id'] }}</h1>
+    <p class="muted">
+      {{ run['kind'] }} &middot; started {{ run['started_at'] }}
+      {% if run['finished_at'] %}&middot; finished {{ run['finished_at'] }}{% endif %}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button" href="/threat-scan">Back to threat scan</a>
+  </div>
+</header>
+
+<section class="cards tight">
+  <div class="card"><span class="card-label">State</span>
+    <span class="card-value small">{{ run['state'] }}</span></div>
+  <div class="card"><span class="card-label">Files in scope</span>
+    <span class="card-value">{{ run['files_seen'] }}</span></div>
+  <div class="card"><span class="card-label">Files inspected</span>
+    <span class="card-value">{{ run['files_scanned'] }}</span></div>
+  <div class="card"><span class="card-label">Findings</span>
+    <span class="card-value">{{ findings|length }}</span></div>
+  <div class="card"><span class="card-label">Files with YARA hits</span>
+    <span class="card-value">{{ hits|length }}</span></div>
+</section>
+
+{% if run['error'] %}
+<div class="banner err">{{ run['error'] }}</div>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head"><h2>What this run reported</h2></div>
+  {% if notes %}
+  <ul class="facts">
+    {% for note in notes %}<li>{{ note }}</li>{% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">The run did not record any notes.</p>
+  {% endif %}
+
+  {% if unavailable %}
+  <h2 style="margin-top:16px">Skipped or unavailable</h2>
+  <ul class="facts">
+    {% for item in unavailable %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Findings from this run</h2>
+    <span class="muted small">Matched or re-confirmed during this window</span>
+  </div>
+  {% if findings %}
+  <table class="grid compact">
+    <thead><tr><th>Severity</th><th>Finding</th><th>Last seen</th></tr></thead>
+    <tbody>
+      {% for row in findings %}
+      <tr>
+        <td><span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span></td>
+        <td>
+          <div class="finding-title">{{ row['title'] }}</div>
+          <div class="finding-desc">{{ row['description'] }}</div>
+        </td>
+        <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">
+    This run did not raise or re-confirm any findings.
+    {% if known_findings %}
+    That is the normal result for an incremental scan: unchanged files are skipped,
+    so the
+    <a href="/findings?module=threatscan">{{ known_findings }} known threat-scan finding(s)</a>
+    were not re-reported. Check that list before concluding the machine is clean.
+    {% endif %}
+  </p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Files with YARA matches</h2>
+    <span class="muted small">From the incremental scan cache for this window</span>
+  </div>
+  {% if hits %}
+  <table class="grid compact">
+    <thead><tr><th>File</th><th>SHA-256</th><th>Rules</th><th>Scanned</th></tr></thead>
+    <tbody>
+      {% for row in hits %}
+      <tr>
+        <td class="mono small ellipsis" title="{{ row['path'] }}">{{ row['path'] }}</td>
+        <td class="mono small">{{ (row['sha256'] or '-')[:16] }}&hellip;</td>
+        <td class="muted small">{{ row['yara_hits'] }}</td>
+        <td class="muted nowrap small">{{ row['scanned_at'] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No file in this run matched a YARA rule.</p>
+  {% endif %}
+</section>
+{% endblock %}

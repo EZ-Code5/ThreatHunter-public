@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}Event logs &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Event logs and execution history</h1>
+    <p class="muted">
+      A small set of high-signal Windows events, plus what has actually run on this machine.
+      No Hayabusa, no external rule engine.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/event-logs/scan" hx-swap="none">
+      <button class="primary" type="submit">Read event logs</button>
+    </form>
+    <form hx-post="/event-logs/forensics" hx-swap="none">
+      <input type="hidden" name="amcache" value="1">
+      <button type="submit">Collect execution history</button>
+    </form>
+  </div>
+</header>
+
+<div id="ev-body">
+  {% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+  <div class="banner ok">{{ active['message'] or 'working' }} ({{ active['progress'] }}/{{ active['total'] or '?' }})</div>
+  <div hx-get="/event-logs" hx-trigger="every 3s" hx-select="#ev-body" hx-target="#ev-body" hx-swap="outerHTML"></div>
+  {% endif %}
+
+  <section class="cards tight">
+    <div class="card"><span class="card-label">Event checks</span><span class="card-value">{{ rules|length }}</span></div>
+    <div class="card"><span class="card-label">USB devices seen</span><span class="card-value">{{ stats['usb'] }}</span></div>
+    <div class="card"><span class="card-label">Execution records</span><span class="card-value">{{ stats['executed'] }}</span></div>
+    <div class="card wide">
+      <span class="card-label">What is checked</span>
+      <span class="card-sub">
+        log cleared, service install, new account, admin group change, task create/delete,
+        failed logon bursts - last 7 days
+      </span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Recent findings</h2>
+      <span class="muted small">The Security log needs an elevated run</span>
+    </div>
+    {% if recent %}
+    <table class="grid">
+      <thead><tr><th>Severity</th><th>Finding</th><th>Last seen</th></tr></thead>
+      <tbody>
+        {% for row in recent %}
+        <tr>
+          <td><span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span></td>
+          <td>
+            <div class="finding-title">{{ row['title'] }}</div>
+            <div class="finding-desc">{{ row['description'] }}</div>
+          </td>
+          <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No event-log findings yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Sysmon (optional)</h2>
+      {% if not sysmon.known %}
+      <span class="pill idle">not checked yet</span>
+      {% elif sysmon.present and not sysmon.readable %}
+      <span class="pill warn">installed &middot; needs admin</span>
+      {% elif sysmon.present %}
+      <span class="pill ok">installed</span>
+      {% else %}
+      <span class="pill idle">not installed</span>
+      {% endif %}
+    </div>
+
+    {% if sysmon.present and not sysmon.readable %}
+    <p class="muted small">
+      The Sysmon service is running, but Windows hides its Operational log from a standard
+      user. Run an elevated audit or an elevated scan to read it. Event 22 (DNS queries) is
+      used by the Threat scan when the scan has administrator rights.
+    </p>
+    {% elif sysmon.present %}
+    <p class="muted small">
+      Sysmon is present with {{ sysmon.records }} events in its channel
+      {% if sysmon.event_ids %}(event IDs seen: {{ sysmon.event_ids|join(', ') }}){% endif %}.
+      {% if 22 in sysmon.event_ids %}
+      DNS queries (event 22) are read by the Threat scan and added to DNS history for indicator
+      matching - useful when the Windows resolver cache is empty.
+      {% endif %}
+      {% if 1 in sysmon.event_ids %}
+      Two checks run on the last 24 hours of process-creation events: programs launched from
+      Temp/Downloads/AppData, and document readers or browsers spawning a shell.
+      {% elif sysmon.event_ids %}
+      Event 1 (process create) is not being recorded, so the two process-creation checks are
+      inactive. Event 22 alone is still useful.
+      {% endif %}
+    </p>
+    {% else %}
+    <p class="muted small">
+      <strong>You do not need Sysmon.</strong> Everything on this page works from native Windows
+      events plus the audit policy. Sysmon adds deep process, network and file telemetry, but it is
+      a kernel driver with its own configuration file, and this app only gains two extra checks
+      from it.
+    </p>
+    <ul class="facts">
+      <li><strong>Cost:</strong> a few percent CPU and tens of MB of RAM - and the real cost is log
+        volume, which depends entirely on the config you choose. A chatty config can write
+        gigabytes per day.</li>
+      <li><strong>Benefit here:</strong> process creation with parent, command line and hashes,
+        which is the strongest evidence available when something suspicious ran and left no file.</li>
+      <li><strong>If you install it</strong> later, run "Read event logs" and this section will pick
+        it up automatically; no configuration in this app is needed.</li>
+    </ul>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Event checks</h2></div>
+    <table class="grid compact">
+      <thead><tr><th>Log</th><th>Event</th><th>Severity</th><th>Meaning</th><th>Threshold</th></tr></thead>
+      <tbody>
+        {% for rule in rules %}
+        <tr>
+          <td class="muted small">{{ rule.log }}</td>
+          <td class="mono small">{{ rule.event_id }}</td>
+          <td><span class="sev sev-{{ rule.severity }}">{{ rule.severity }}</span></td>
+          <td class="small">{{ rule.title }}</td>
+          <td class="muted small">{{ rule.min_count }}+</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Execution records (Amcache)</h2></div>
+    {% if artifacts %}
+    <table class="grid compact">
+      <thead><tr><th>Path</th><th>SHA-1</th><th>First run</th><th>Exists</th></tr></thead>
+      <tbody>
+        {% for row in artifacts %}
+        <tr>
+          <td class="mono small ellipsis" title="{{ row['path'] }}">{{ row['path'] }}</td>
+          <td class="mono small">{{ row['sha1'] or '-' }}</td>
+          <td class="muted nowrap small">{{ row['first_run'] or '-' }}</td>
+          <td class="muted small">{{ 'yes' if row['exists_now'] else 'gone' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">
+      Nothing collected yet. Amcache needs administrator rights - run an elevated audit
+      or press "Collect execution history" from an elevated worker.
+    </p>
+    {% endif %}
+    <p class="muted small">
+      Prefetch and ShimCache are not implemented: both need binary parsers that change
+      between Windows builds.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>USB storage history</h2></div>
+    {% if usb %}
+    <table class="grid compact">
+      <thead><tr><th>Device</th><th>Product</th><th>First seen</th><th>Last seen</th></tr></thead>
+      <tbody>
+        {% for row in usb %}
+        <tr>
+          <td class="mono small ellipsis" title="{{ row['instance_id'] }}">{{ row['instance_id'] }}</td>
+          <td class="small">{{ row['product'] or row['vendor'] or '-' }}</td>
+          <td class="muted nowrap small">{{ row['first_seen'] }}</td>
+          <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No removable storage recorded.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

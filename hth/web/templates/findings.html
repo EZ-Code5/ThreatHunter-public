@@ -1,0 +1,168 @@
+{% extends "base.html" %}
+{% block title %}Findings &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Findings</h1>
+    <p class="muted">Every finding explains why it was raised. Triage here; nothing is deleted.</p>
+  </div>
+</header>
+
+<form class="filters" method="get" action="/findings">
+  <label>Severity
+    <select name="severity">
+      <option value="">any</option>
+      {% for level in ['high','medium','low','info'] %}
+      <option value="{{ level }}"{% if severity == level %} selected{% endif %}>{{ level }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Module
+    <select name="module">
+      <option value="">any</option>
+      {% for name in modules %}
+      <option value="{{ name }}"{% if module == name %} selected{% endif %}>{{ name }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Status
+    <select name="status">
+      <option value="">any</option>
+      {% for value in ['new','acknowledged','false_positive','resolved'] %}
+      <option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ value.replace('_', ' ') }}</option>
+      {% endfor %}
+    </select>
+  </label>
+  <label>Search
+    <input type="search" name="q" value="{{ query }}" size="20"
+           placeholder="connectwise, llmnr, hash&hellip;">
+  </label>
+  <button type="submit" class="ghost">Filter</button>
+  <a class="link" href="/findings">reset</a>
+  <span class="spacer"></span>
+  <a class="link small" href="/findings/export?format=csv&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}">export CSV</a>
+  <a class="link small" href="/findings/export?format=json&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}">export JSON</a>
+  <span class="muted small">{{ rows|length }} shown</span>
+</form>
+
+{% if ai_ready %}
+<form class="filters" hx-post="/findings/ai-filter" hx-swap="none">
+  <label>Ask in plain English
+    <input type="search" name="question" size="40" required
+           placeholder="medium findings about browsers that are still new">
+  </label>
+  <button class="ghost" type="submit">Apply AI filter</button>
+  <span class="muted small">
+    Maps to severity, module, status and text; date ranges are ignored.
+  </span>
+</form>
+{% endif %}
+
+{% if rows %}
+<table class="grid sortable">
+  <thead>
+    <tr>
+      <th>Severity</th><th>Module</th><th>Finding</th><th>Seen</th><th>Status</th><th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr>
+      <td data-sort="{{ {'high': 0, 'medium': 1, 'low': 2, 'info': 3}.get(row['severity'], 9) }}">
+        <span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span>
+      </td>
+      <td class="muted">{{ row['module'] }}</td>
+      <td>
+        <button class="finding-title drawer-trigger" type="button"
+                hx-get="/findings/{{ row['id'] }}/panel"
+                hx-target="#drawer-body" hx-swap="innerHTML"
+                hx-on:click="hthOpenDrawer()"
+                title="Open evidence and the fix">
+          {{ row['title'] }}
+        </button>
+        {% if row['description'] %}<div class="finding-desc">{{ row['description'] }}</div>{% endif %}
+        {% set techs = techniques.get(row['id'], []) %}
+        {% if techs %}
+        <div class="attck">
+          {% for tech in techs %}
+          <span class="pill attck" title="{{ tech.name }}">{{ tech.id }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+        {% set guide = guides.get(row['id']) %}
+        {% if guide %}
+        <details class="guide">
+          <summary>What this is &amp; how to fix it</summary>
+          <p><strong>What it is:</strong> {{ guide.what }}</p>
+          <p><strong>Why it matters:</strong> {{ guide.why }}</p>
+          {% if guide.how %}
+          <p><strong>How to fix it:</strong></p>
+          <ol class="guide-steps">
+            {% for step in guide.how %}<li>{{ step }}</li>{% endfor %}
+          </ol>
+          {% endif %}
+          {% if guide.command %}<pre class="guide-command">{{ guide.command }}</pre>{% endif %}
+          {% if guide.reference %}
+          <p class="muted small"><a href="{{ guide.reference }}" target="_blank" rel="noopener">Reference</a></p>
+          {% endif %}
+          <p class="muted small"><a href="/glossary" target="_blank">plain-English glossary</a></p>
+        </details>
+        {% endif %}
+        <details class="evidence">
+          <summary>evidence</summary>
+          <pre>{{ row['evidence'] }}</pre>
+        </details>
+      </td>
+      <td class="muted nowrap small" data-sort="{{ row['last_seen'] }}">
+        {{ row['occurrences'] }}&times;<br>
+        <span title="first seen">first {{ row['first_seen'] }}</span><br>
+        <span title="last seen">last {{ row['last_seen'] }}</span>
+      </td>
+      <td><span class="pill {{ row['status'] }}">{{ row['status'].replace('_', ' ') }}</span></td>
+      <td class="action-cell">
+        {% if row['status'] != 'acknowledged' %}
+        <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+          <input type="hidden" name="status" value="acknowledged">
+          <button class="ghost small" type="submit">Acknowledge</button>
+        </form>
+        {% endif %}
+        {% if row['status'] != 'false_positive' %}
+        <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+          <input type="hidden" name="status" value="false_positive">
+          <button class="ghost small" type="submit">False positive</button>
+        </form>
+        {% endif %}
+        {% if row['status'] != 'resolved' %}
+        <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+          <input type="hidden" name="status" value="resolved">
+          <button class="ghost small" type="submit">Resolve</button>
+        </form>
+        {% endif %}
+        {% set qpath = evidence_paths.get(row['id']) %}
+        {% if qpath %}
+        <form hx-post="/quarantine" hx-swap="none"
+              hx-confirm="Quarantine this file? It is encrypted, removed from its original location, and can be restored from the audit log.">
+          <input type="hidden" name="path" value="{{ qpath }}">
+          <input type="hidden" name="next" value="/findings">
+          <input type="hidden" name="reason" value="{{ row['title'] }}">
+          <button class="ghost small" type="submit">Quarantine</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No findings match this filter.</p>
+{% endif %}
+
+<div id="drawer-overlay" class="drawer-overlay" onclick="hthCloseDrawer()"></div>
+<aside id="drawer" class="drawer" aria-hidden="true" aria-label="Finding details">
+  <button class="drawer-close" type="button" onclick="hthCloseDrawer()" aria-label="Close">×</button>
+  <div id="drawer-body">
+    <p class="empty">Pick a finding title to see its evidence and fix here.</p>
+  </div>
+</aside>
+{% endblock %}

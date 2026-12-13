@@ -1,0 +1,345 @@
+{% extends "base.html" %}
+{% block title %}Settings &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Settings</h1>
+    <p class="muted">API keys go to Windows Credential Manager. They are never written to the database or the log.</p>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head"><h2>Audit scope</h2></div>
+  <form hx-post="/settings" hx-swap="none" class="settings-form">
+    <fieldset>
+      <legend>Persistence sources</legend>
+      <label class="check">
+        <input type="checkbox" name="persistence_include_tasks" {% if settings['persistence_include_tasks'] %}checked{% endif %}>
+        Scheduled tasks
+      </label>
+      <label class="check">
+        <input type="checkbox" name="persistence_include_services" {% if settings['persistence_include_services'] %}checked{% endif %}>
+        Windows services
+      </label>
+      <label class="check">
+        <input type="checkbox" name="persistence_include_wmi" {% if settings['persistence_include_wmi'] %}checked{% endif %}>
+        WMI subscriptions
+      </label>
+      <label class="check">
+        <input type="checkbox" name="persistence_include_extensions" {% if settings['persistence_include_extensions'] %}checked{% endif %}>
+        Browser extensions
+      </label>
+    </fieldset>
+
+    <fieldset>
+      <legend>Hash reputation</legend>
+      <label class="check">
+        <input type="checkbox" name="enable_virustotal" {% if settings['enable_virustotal'] %}checked{% endif %}>
+        Ask VirusTotal (hash lookups only, never uploads)
+      </label>
+      <label class="check">
+        <input type="checkbox" name="enable_malwarebazaar" {% if settings['enable_malwarebazaar'] %}checked{% endif %}>
+        Ask abuse.ch MalwareBazaar
+      </label>
+      <span class="muted small">
+        A key is needed for either one - add it under "API keys" below. Without a key the
+        file checker still reports hashes, real type and signature.
+      </span>
+    </fieldset>
+
+    <fieldset>
+      <legend>Connection map</legend>
+      <label class="check">
+        <input type="checkbox" name="enable_geoip" {% if settings['enable_geoip'] %}checked{% endif %}>
+        Place public destinations on the world map
+      </label>
+      <span class="muted small">
+        Destination IPs are matched against an offline DB-IP country database downloaded to this
+        PC. The only outbound request is this PC's approximate location from ipinfo.io, refreshed
+        monthly. Turn this off to keep the map empty.
+      </span>
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend>Extra watched paths</legend>
+      <span class="muted small">
+        One file or folder per line. The built-in locations (hosts file, Startup folders,
+        PowerShell profiles, browser extension manifests) are always watched.
+      </span>
+      <textarea name="watch_paths" rows="4" placeholder="C:\Users\you\Documents\Important">{{ extra_paths|join('\n') }}</textarea>
+    </fieldset>
+
+    <fieldset class="stack">
+      <legend>Threat scan scope</legend>
+      <label>YARA rule package
+        <select name="yara_package">
+          {% for value in ['core','extended'] %}
+          <option value="{{ value }}"{% if settings['yara_package'] == value %} selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Maximum files per scan
+        <input type="number" name="scan_max_files" min="100" max="500000" value="{{ settings['scan_max_files'] }}">
+      </label>
+      <span class="muted small">
+        Scan folders, one per line. Leave empty to use the defaults (Downloads, Desktop,
+        Documents, TEMP, AppData, ProgramData, Startup folders).
+      </span>
+      <textarea name="scan_paths" rows="4" placeholder="C:\Users\you\Downloads">{{ scan_paths|join('\n') }}</textarea>
+      <span class="muted small">Additional exclusions, one per line (paths or folder names to skip).</span>
+      <textarea name="scan_exclusions" rows="3" placeholder="C:\Games">{{ scan_exclusions|join('\n') }}</textarea>
+    </fieldset>
+
+    <fieldset>
+      <legend>General</legend>
+      <label>Theme
+        <select name="theme">
+          {% for value in ['auto','light','dark'] %}
+          <option value="{{ value }}"{% if settings['theme'] == value %} selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Notification threshold
+        <select name="notify_min_severity">
+          {% for value in ['high','medium','low','info'] %}
+          <option value="{{ value }}"{% if settings['notify_min_severity'] == value %} selected{% endif %}>{{ value }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Rows per page
+        <input type="number" name="rows_per_page" min="10" max="1000" value="{{ settings['rows_per_page'] }}">
+      </label>
+      <label>Finding retention (days)
+        <input type="number" name="retention_days" min="7" max="3650" value="{{ settings['retention_days'] }}">
+      </label>
+      <label>Indicator max age (days)
+        <input type="number" name="indicator_max_age_days" min="1" max="3650" value="{{ settings['indicator_max_age_days'] }}">
+      </label>
+      <label>Scan size limit (MB)
+        <input type="number" name="scan_size_limit_mb" min="1" max="2048" value="{{ settings['scan_size_limit_mb'] }}">
+      </label>
+    </fieldset>
+
+    <div class="form-actions">
+      <button class="primary" type="submit">Save settings</button>
+    </div>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>API keys</h2>
+    <span class="muted small">
+      Credential Manager: {{ 'available' if keyring_ok else 'unavailable' }}
+    </span>
+  </div>
+  <p class="muted small">
+    Each source is optional. A missing key only marks that module as "not configured"; nothing crashes.
+  </p>
+  <table class="grid compact">
+    <thead><tr><th>Source</th><th>Status</th><th>Stored value</th><th>Set / clear</th></tr></thead>
+    <tbody>
+      {% for name, info in secret_status.items() %}
+      <tr>
+        <td>{{ info['label'] }}</td>
+        <td>
+          {% if info['status'] == 'set' %}<span class="pill ok">set</span>
+          {% else %}<span class="pill idle">not configured</span>{% endif %}
+        </td>
+        <td class="mono small">{{ info['masked'] }}</td>
+        <td>
+          <form class="inline-form" hx-post="/settings/secret" hx-swap="none">
+            <input type="hidden" name="name" value="{{ name }}">
+            <input type="password" name="value" placeholder="paste key" autocomplete="off">
+            <button class="ghost small" type="submit">Save</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Background runs</h2>
+    <span class="muted small">notifications: {{ 'available' if toast_ready else 'unavailable' }}</span>
+  </div>
+  <p class="muted small" style="margin:0 0 10px">
+    Three per-user tasks under <code>\HomeThreatHunter\</code>. Each can be enabled on its own
+    and re-timed here; changes recreate only that task. No administrator rights are needed.
+  </p>
+  <table class="grid">
+    <thead>
+      <tr><th>Task</th><th>State</th><th>Schedule</th><th>Last run</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for task in schedule_tasks %}
+      <tr>
+        <td>
+          <div class="strong">{{ task['name'] }}</div>
+          <div class="muted small">{{ task['description'] }}</div>
+          <div class="mono small muted">{{ task['full_name'] }}</div>
+        </td>
+        <td>
+          {% if task['installed'] %}
+          <span class="pill ok">enabled</span>
+          {% else %}
+          <span class="pill idle">disabled</span>
+          {% endif %}
+        </td>
+        <td>
+          {% if task['kind'] in ['audit', 'threatscan'] %}
+          {% set time_value = task['audit_time'] if task['kind'] == 'audit' else task['scan_time'] %}
+          <form class="inline-form" hx-post="/settings/schedule/task/save" hx-swap="none">
+            <input type="hidden" name="kind" value="{{ task['kind'] }}">
+            <input type="time" name="time" value="{{ time_value }}" required>
+            <button class="ghost small" type="submit">Save time</button>
+          </form>
+          <div class="muted small" style="margin-top:4px">{{ task['schedule'] }}</div>
+          {% else %}
+          <form class="inline-form" hx-post="/settings/schedule/task/save" hx-swap="none">
+            <input type="hidden" name="kind" value="feeds">
+            <select name="interval" aria-label="Interval">
+              {% for hours in [1, 2, 3, 4, 6, 8, 12, 24] %}
+              <option value="{{ hours }}"{% if task['feed_hours'] == hours %} selected{% endif %}>
+                every {{ hours }}h
+              </option>
+              {% endfor %}
+            </select>
+            <input type="time" name="start" value="{{ task['feed_start'] }}" required>
+            <button class="ghost small" type="submit">Save</button>
+          </form>
+          <div class="muted small" style="margin-top:4px">{{ task['schedule'] }}</div>
+          {% endif %}
+        </td>
+        <td class="muted small nowrap">
+          {{ task['last_run']|age if task['last_run'] else 'never' }}
+        </td>
+        <td>
+          <form hx-post="/settings/schedule/task/toggle" hx-swap="none">
+            <input type="hidden" name="kind" value="{{ task['kind'] }}">
+            <input type="hidden" name="enabled" value="{{ '0' if task['installed'] else '1' }}">
+            <button class="{{ 'ghost' if task['installed'] else 'primary' }} small" type="submit">
+              {{ 'Disable' if task['installed'] else 'Enable' }}
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <div class="form-actions" style="margin-top:10px; display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+    <form hx-post="/settings/schedule" hx-swap="none">
+      <input type="hidden" name="enable" value="{{ '0' if schedule_installed else '1' }}">
+      <button class="ghost small" type="submit">
+        {{ 'Remove both tasks' if schedule_installed else 'Install both tasks' }}
+      </button>
+    </form>
+    <span class="muted small">
+      Time changes are applied by recreating that task; it is recorded in the audit log and
+      can be reverted there. The quick scan task refreshes the file/YARA/IOC and DNS snapshot;
+      the nightly audit does not run the threat scan.
+    </span>
+  </div>
+</section>
+
+<section class="panel" id="ai">
+  <div class="panel-head">
+    <h2>Local AI assistant (optional)</h2>
+    <span class="muted small">loopback only</span>
+  </div>
+  <p class="muted small">
+    A second opinion for a finding, powered by Qwen4/Unsloth on this PC. Disabled by default.
+    The app only calls a loopback endpoint; finding data never leaves the machine. If the model
+    is off, the button shows a friendly error and every deterministic check keeps working.
+  </p>
+  <form hx-post="/settings/ai" hx-swap="none" class="settings-form">
+    <label class="check">
+      <input type="checkbox" name="ai_enabled" {% if settings['ai_enabled'] %}checked{% endif %}>
+      Enable local AI explanations
+    </label>
+    <label>Endpoint
+      <input type="url" name="ai_base_url" value="{{ settings['ai_base_url'] }}"
+             placeholder="http://127.0.0.1:55348/v1" style="min-width:340px">
+    </label>
+    <label>Model
+      <input type="text" name="ai_model" value="{{ settings['ai_model'] }}"
+             placeholder="blank = first advertised model" style="min-width:280px">
+    </label>
+    <button class="primary small" type="submit">Save AI settings</button>
+  </form>
+  <form hx-post="/settings/ai/test" hx-swap="none" style="margin-top:8px">
+    <button class="ghost small" type="submit">Test local AI connection</button>
+    <span class="muted small">No prompt is sent to the model; only the model list is read.</span>
+  </form>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Backup and restore</h2>
+    <span class="muted small">settings, allow-list, triage decisions</span>
+  </div>
+  <p class="muted small">
+    Export a JSON bundle you can keep or import on another machine. It contains settings,
+    allow-list, watchlist and triage decisions, with no Credential Manager secrets, findings
+    evidence, scans or database. Import is merge-only by default: matching settings are
+    overwritten, entries are added, and triage decisions apply only to findings that already
+    exist here. Tick “replace” to clear existing settings, allow-list and watchlist first.
+  </p>
+  <div class="form-actions" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
+    <a class="button ghost" href="/settings/export">Download JSON</a>
+    <form hx-post="/settings/import" hx-encoding="multipart/form-data" hx-swap="none">
+      <input type="file" name="file" accept="application/json,.json" required>
+      <label class="check">
+        <input type="checkbox" name="replace" value="1">
+        Replace local settings, allow-list and watchlist
+      </label>
+      <button class="primary small" type="submit">Import bundle</button>
+    </form>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Windows integration</h2>
+    <span class="muted small">all reversible</span>
+  </div>
+  <table class="kv">
+    <tr>
+      <th>Right-click menu</th>
+      <td>
+        {% if shell_verb.installed %}
+          <span class="pill ok">installed</span>
+          <span class="muted small mono">{{ shell_verb.command }}</span>
+        {% else %}
+          <span class="pill idle">not installed</span>
+        {% endif %}
+        <form hx-post="/settings/shell-verb" hx-swap="none" style="margin-top:6px">
+          <input type="hidden" name="enable" value="{{ '0' if shell_verb.installed else '1' }}">
+          <button class="ghost small" type="submit">
+            {{ 'Remove' if shell_verb.installed else 'Add "Check with ThreatHunter"' }}
+          </button>
+        </form>
+        <div class="muted small">
+          Adds a per-user context-menu entry for files. No administrator rights, no system-wide change.
+        </div>
+      </td>
+    </tr>
+  </table>
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>How this app protects itself</h2></div>
+  <ul class="facts">
+    <li>The web server binds to <code>127.0.0.1</code> only and requires a per-install token stored in
+      <code>%LOCALAPPDATA%\HomeThreatHunter\session.token</code>.</li>
+    <li>Host, Origin and CSRF checks block cross-site requests from any page you visit.</li>
+    <li>Long scans run in a separate process. The server itself never runs elevated; only an optional
+      short-lived worker does, and only after a UAC prompt.</li>
+    <li>Nothing is deleted. Disabling an auto-start entry writes a JSON backup first and is undoable.</li>
+    <li>Files are never uploaded anywhere. Later phases only ever look up hashes.</li>
+  </ul>
+</section>
+{% endblock %}

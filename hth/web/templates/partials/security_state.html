@@ -1,0 +1,20 @@
+{% if state_rows %}
+<table class="grid compact">
+  <thead>
+    <tr><th>Status</th><th>Area</th><th>Check</th><th>Detail</th><th>Last seen</th></tr>
+  </thead>
+  <tbody>
+    {% for row in state_rows %}
+    <tr>
+      <td><span class="pill {{ row['status'] }}">{{ row['status'] }}</span></td>
+      <td class="muted">{{ row['area'] }}</td>
+      <td class="mono">{{ row['check_name'] }}</td>
+      <td class="muted small">{{ row['detail']|truncate(140) }}</td>
+      <td class="muted nowrap">{{ row['last_seen'] }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No posture checks recorded yet.</p>
+{% endif %}

@@ -1,0 +1,94 @@
+<div class="drawer-content">
+  <div class="triage-meta">
+    <span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span>
+    <span class="mono small muted">{{ row['module'] }}</span>
+    <span class="pill {{ row['status'] }}">{{ row['status'].replace('_', ' ') }}</span>
+  </div>
+  <h2>{{ row['title'] }}</h2>
+  {% if row['description'] %}<p class="finding-desc">{{ row['description'] }}</p>{% endif %}
+
+  {% if techniques %}
+  <div class="attck">
+    {% for tech in techniques %}
+    <span class="pill attck" title="{{ tech.name }}">{{ tech.id }} {{ tech.name }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <dl class="kv drawer-facts">
+    <dt>First seen</dt><dd>{{ row['first_seen'] }}</dd>
+    <dt>Last seen</dt><dd>{{ row['last_seen'] }}</dd>
+    <dt>Occurrences</dt><dd>{{ row['occurrences'] }}</dd>
+    {% if evidence_path %}
+    <dt>Evidence path</dt><dd class="mono small">{{ evidence_path }}</dd>
+    {% endif %}
+  </dl>
+
+  <div class="action-cell drawer-actions">
+    {% if row['status'] != 'acknowledged' %}
+    <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+      <input type="hidden" name="status" value="acknowledged">
+      <button class="ghost small" type="submit">Acknowledge</button>
+    </form>
+    {% endif %}
+    {% if row['status'] != 'false_positive' %}
+    <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+      <input type="hidden" name="status" value="false_positive">
+      <button class="ghost small" type="submit">False positive</button>
+    </form>
+    {% endif %}
+    {% if row['status'] != 'resolved' %}
+    <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+      <input type="hidden" name="status" value="resolved">
+      <button class="ghost small" type="submit">Resolve</button>
+    </form>
+    {% endif %}
+  </div>
+
+  <section class="ai-panel">
+    <h3>Local AI second opinion</h3>
+    {% if ai_ready %}
+    <div id="ai-finding-{{ row['id'] }}">
+      <form hx-post="/findings/{{ row['id'] }}/explain"
+            hx-target="#ai-finding-{{ row['id'] }}" hx-swap="innerHTML">
+        <button class="ghost small" type="submit">Explain locally</button>
+        <span class="muted small">Qwen4 on this PC; nothing is uploaded.</span>
+      </form>
+    </div>
+    {% else %}
+    <p class="muted small">
+      Local AI is off. Enable a loopback Qwen4 endpoint in <a href="/settings#ai">Settings</a>.
+      The deterministic findings and guidance still work without it.
+    </p>
+    {% endif %}
+  </section>
+
+  {% if guide %}
+  <section class="drawer-guide">
+    <h3>What this is</h3>
+    <p>{{ guide.what }}</p>
+    <h3>Why it matters</h3>
+    <p>{{ guide.why }}</p>
+    {% if guide.how %}
+    <h3>How to fix it</h3>
+    <ol class="guide-steps">
+      {% for step in guide.how %}<li>{{ step }}</li>{% endfor %}
+    </ol>
+    {% endif %}
+    {% if guide.command %}<pre class="guide-command">{{ guide.command }}</pre>{% endif %}
+    {% if guide.reference %}
+    <p class="muted small">
+      <a href="{{ guide.reference }}" target="_blank" rel="noopener">Reference</a>
+    </p>
+    {% endif %}
+    <p class="muted small">
+      <a href="/glossary" target="_blank">plain-English glossary</a>
+    </p>
+  </section>
+  {% endif %}
+
+  <details class="evidence" open>
+    <summary>Evidence</summary>
+    <pre>{{ evidence_text }}</pre>
+  </details>
+</div>

@@ -1,0 +1,69 @@
+<div id="jobs-panel"
+     hx-get="/jobs/status"
+     hx-trigger="{% if active %}every 2s{% else %}every 20s{% endif %}, refresh"
+     hx-swap="outerHTML">
+  <div class="panel-head">
+    <h2>Jobs</h2>
+    {% if active %}
+      <span class="pill run">{{ active['state'] }} &middot; {{ labels.get(active['kind'], active['kind']) }}</span>
+    {% else %}
+      <span class="pill idle">idle</span>
+    {% endif %}
+  </div>
+
+  {% if active %}
+  <div class="progress-row">
+    <div class="progress">
+      {% set pct = (active['progress'] * 100 // active['total']) if active['total'] else 0 %}
+      <div class="progress-bar" style="width: {{ pct }}%"></div>
+    </div>
+    <span class="muted small">{{ active['message'] or 'working' }} ({{ active['progress'] }}/{{ active['total'] or '?' }})</span>
+    <form hx-post="/jobs/{{ active['id'] }}/cancel" hx-swap="none">
+      <button type="submit" class="ghost small">Cancel</button>
+    </form>
+  </div>
+  {% endif %}
+
+  {% if steps %}
+  <div class="job-steps">
+    <div class="job-steps-head">
+      <span>Refresh stages</span>
+      <span class="muted small">{{ step_job['state'] if step_job else '' }}</span>
+    </div>
+    {% for step in steps %}
+    <div class="job-step">
+      <span class="pill {% if step['state'] == 'done' %}ok{% elif step['state'] == 'failed' %}fail{% elif step['state'] == 'running' %}run{% elif step['state'] == 'skipped' %}idle{% else %}idle{% endif %}">
+        {{ step['state'] }}
+      </span>
+      <span class="job-step-label">{{ step['label'] }}</span>
+      <span class="muted small job-step-message">{{ step['message'] or ('waiting' if step['state'] == 'pending' else '') }}</span>
+    </div>
+    {% endfor %}
+    <p class="muted small job-steps-note">
+      Feeds, inventory, audit, connections and a quick scan. The home-network scan, OTX/HIBP
+      lookups, elevated audit and the 36 MB driver DB stay separate.
+    </p>
+  </div>
+  {% endif %}
+
+  <table class="grid compact">
+    <thead>
+      <tr><th>#</th><th>Job</th><th>State</th><th>Started</th><th>Finished</th><th>Detail</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="muted">{{ row['id'] }}</td>
+        <td>{{ labels.get(row['kind'], row['kind']) }}{% if row['elevated'] %} <span class="pill">elevated</span>{% endif %}</td>
+        <td><span class="pill {{ row['state'] }}">{{ row['state'] }}</span></td>
+        <td class="muted nowrap">{{ row['started_at'] or '-' }}</td>
+        <td class="muted nowrap">{{ row['finished_at'] or '-' }}</td>
+        <td class="muted small">
+          {% if row['error'] %}<span class="err-text">{{ row['error'] }}</span>
+          {% else %}{{ row['message'] or '' }}{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

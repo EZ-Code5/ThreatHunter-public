@@ -1,0 +1,268 @@
+{% extends "base.html" %}
+{% block title %}Threat scan &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Threat scan</h1>
+    <p class="muted">
+      YARA rules plus threat-intel indicators across files, running processes, live connections
+      and DNS. Feeds are optional; YARA works on its own. Sysmon event 22 (DNS queries) is read
+      when present, but Windows hides the Sysmon log from standard users, so it needs an
+      elevated scan.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/threat-scan/scan" hx-swap="none">
+      <input type="hidden" name="mode" value="quick">
+      <button class="primary" type="submit">Quick scan</button>
+    </form>
+    <form hx-post="/threat-scan/scan" hx-swap="none">
+      <input type="hidden" name="mode" value="full">
+      <button type="submit">Full scan</button>
+    </form>
+    <form hx-post="/threat-scan/scan" hx-swap="none">
+      <input type="hidden" name="mode" value="full">
+      <input type="hidden" name="memory" value="1">
+      <input type="hidden" name="elevated" value="1">
+      <button class="ghost" type="submit" title="Prompts for administrator rights once">
+        Full scan + memory (elevated)
+      </button>
+    </form>
+    <form hx-post="/jobs/feeds" hx-swap="none">
+      <button class="ghost" type="submit">Update feeds</button>
+    </form>
+    <form hx-post="/jobs/yara_update" hx-swap="none">
+      <button class="ghost" type="submit">{{ 'Update rules' if yara_ready else 'Install rules' }}</button>
+    </form>
+    <form hx-post="/jobs/driver_intel" hx-swap="none">
+      <button class="ghost" type="submit"
+              title="Downloads the free LOLDrivers database (about 36 MB) and keeps only driver hashes">
+        {{ 'Update driver DB' if driver_db.available else 'Download driver DB' }}
+      </button>
+    </form>
+  </div>
+</header>
+
+<div id="ts-body">
+  {% if intel.stale %}
+  <div class="banner warn">
+    Threat-intel data is <strong>{{ intel.age }}</strong>.
+    Press <strong>Update feeds</strong>{% if not intel.configured %} (no feed key is configured yet){% endif %},
+    or install the scheduled tasks in Settings so it refreshes every 6 hours.
+  </div>
+  {% endif %}
+  {% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+  {% set pct = active['progress'] if active['total'] else 0 %}
+  <div class="banner ok">
+    <div class="progress-row">
+      <div class="progress">
+        <div class="progress-bar {% if pct == 0 %}indeterminate{% endif %}"
+             style="width: {{ 30 if pct == 0 else pct }}%"></div>
+      </div>
+      <span class="mono small">{{ pct }}%</span>
+      <form hx-post="/jobs/{{ active['id'] }}/cancel" hx-swap="none">
+        <button type="submit" class="ghost small">Cancel</button>
+      </form>
+    </div>
+    <div class="muted small">
+      {{ active['message'] or 'starting' }}
+      {% if active['total'] %} &middot; {{ active['progress'] }} of {{ active['total'] }}{% endif %}
+      &middot; refreshing every 2 seconds
+    </div>
+  </div>
+  <div hx-get="/threat-scan" hx-trigger="every 1500ms" hx-select="#ts-body" hx-target="#ts-body" hx-swap="outerHTML"></div>
+  {% elif active and active['state'] == 'failed' %}
+  <div class="banner err">{{ active['kind'] }} failed: {{ active['error'] }}</div>
+  {% endif %}
+
+  <section class="cards tight">
+    <a class="card" href="#intel-sources"><span class="card-label">Indicators</span><span class="card-value">{{ total_indicators }}</span>
+      <span class="card-sub">
+        {% for kind, count in counts.items() %}{{ kind }} {{ count }}{% if not loop.last %} &middot; {% endif %}{% endfor %}
+        {% if not counts %}none loaded{% endif %}
+      </span>
+    </a>
+    <a class="card" href="/yara-rules">
+      <span class="card-label">YARA rules</span>
+      <span class="card-value">{{ pack.rule_count if yara_ready else 0 }}</span>
+      <span class="card-sub">
+        {% if yara_ready %}Forge {{ pack.version }} &middot; {{ matched_rules }} matched{% else %}pack not installed{% endif %}
+      </span>
+    </a>
+    <a class="card" href="/domains"><span class="card-label">DNS names seen</span><span class="card-value">{{ dns_total }}</span></a>
+    <div class="card">
+      <span class="card-label">Driver DB</span>
+      <span class="card-value">{{ driver_db.hashes }}</span>
+      <span class="card-sub">
+        {% if driver_db.available %}
+          hashes &middot; {{ driver_db.updated_at|age }}
+          {% if driver_db.stale %}<span class="pill warn">stale</span>{% endif %}
+        {% else %}
+          <span class="pill warn">not downloaded</span>
+        {% endif %}
+      </span>
+    </div>
+    <div class="card"><span class="card-label">Quarantined</span><span class="card-value">{{ qstats['active'] }}</span>
+      <span class="card-sub">{{ (qstats['bytes'] / 1024) | round(0) | int }} KB sealed</span>
+    </div>
+  </section>
+
+  <section class="panel" id="intel-sources">
+    <div class="panel-head">
+      <h2>Intel sources</h2>
+      <span class="muted small">
+        last successful update: {{ intel.age }}
+        {% if intel.last_ok %}<span title="{{ intel.last_ok }}">({{ intel.last_ok }})</span>{% endif %}
+      </span>
+    </div>
+    <p class="muted small">
+      Feeds refresh only when you press <strong>Update feeds</strong>, or every 6 hours if you
+      installed the scheduled tasks in Settings. OTX is fetched incrementally, so each run only
+      pulls what changed since the previous one.
+    </p>
+    {% if feeds %}
+    <table class="grid compact">
+      <thead>
+        <tr>
+          <th>Source</th><th>Status</th><th>Stored</th><th>From last run</th>
+          <th>Last success</th><th>Detail</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in feeds %}
+        <tr>
+          <td>{{ row['name'] }}</td>
+          <td>
+            <span class="pill {% if row['status'] == 'ok' %}ok{% elif row['status'] == 'error' %}fail{% endif %}">{{ row['status'] }}</span>
+          </td>
+          <td class="strong">{{ intel.per_source.get(row['name'], 0) }}</td>
+          <td class="muted">{{ row['item_count'] }}</td>
+          <td class="muted nowrap small" {% if row['last_ok'] %}title="{{ row['last_ok'] }}"{% endif %}>
+            {{ row['last_ok']|age }}
+          </td>
+          <td class="muted small">{{ row['last_error'] or '' }}</td>
+        </tr>
+        {% endfor %}
+        <tr>
+          <td class="strong">total</td>
+          <td></td>
+          <td class="strong">{{ intel.total }}</td>
+          <td class="muted">{{ intel.matchable }} matchable</td>
+          <td colspan="2" class="muted small">
+            URLs are matched through the domain they resolve to, so they are not counted separately.
+          </td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="muted small">
+      <strong>Stored</strong> is everything held for that source. <strong>From last run</strong> is
+      what the most recent refresh sent - OTX is incremental, so that number is small when little
+      changed since the previous run.
+    </p>
+    {% else %}
+    <p class="empty">
+      No feeds have run yet. Add an OTX or abuse.ch key in Settings, then press "Update feeds".
+    </p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>YARA rules</h2>
+      <a class="link small" href="/yara-rules">all {{ pack.rule_count }} rules</a>
+      <span class="muted small">
+        {% if yara_ready %}Muted rules are still compiled but ignored when matching.{% else %}Install the Forge pack to enable file matching.{% endif %}
+      </span>
+    </div>
+    {% if rule_rows %}
+    <details>
+      <summary class="muted small" style="cursor:pointer">show {{ rule_rows|length }} rules</summary>
+      <form hx-post="/threat-scan/rules/enable-all" hx-swap="none" style="margin:8px 0">
+        <button class="ghost small" type="submit">Enable all</button>
+      </form>
+      <table class="grid compact">
+        <thead><tr><th>Rule</th><th>Tags</th><th>Matches</th><th>Last match</th><th></th></tr></thead>
+        <tbody>
+          {% for rule in rule_rows %}
+          <tr class="{% if not rule['enabled'] %}row-disabled{% endif %}">
+            <td class="mono small">{{ rule['name'] }}</td>
+            <td class="muted small">{{ rule['tags']|truncate(60) }}</td>
+            <td class="muted">{{ rule['matches'] }}</td>
+            <td class="muted nowrap small">{{ rule['last_matched'] or '-' }}</td>
+            <td>
+              <form hx-post="/threat-scan/rules" hx-swap="none">
+                <input type="hidden" name="name" value="{{ rule['name'] }}">
+                <input type="hidden" name="enable" value="{{ '0' if rule['enabled'] else '1' }}">
+                <button class="ghost small" type="submit">{{ 'Mute' if rule['enabled'] else 'Enable' }}</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </details>
+    {% else %}
+    <p class="empty">No rule pack installed yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Recent scans</h2></div>
+    {% if runs %}
+    <table class="grid compact">
+      <thead><tr><th>Kind</th><th>Started</th><th>Finished</th><th>Files</th><th>State</th><th>Detail</th></tr></thead>
+      <tbody>
+        {% for run in runs %}
+        <tr>
+          <td><a href="/threat-scan/runs/{{ run['id'] }}">{{ run['kind'] }}</a></td>
+          <td class="muted nowrap small">{{ run['started_at'] }}</td>
+          <td class="muted nowrap small">{{ run['finished_at'] or '-' }}</td>
+          <td class="muted">{{ run['files_scanned'] }}</td>
+          <td><span class="pill {{ run['state'] }}">{{ run['state'] }}</span></td>
+          <td class="muted small">{{ run['error'] or '' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No scans yet.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Quarantine</h2>
+      <span class="muted small">Encrypted with your Windows account. Nothing is ever deleted.</span>
+    </div>
+    {% if entries %}
+    <table class="grid compact">
+      <thead><tr><th>Original path</th><th>Size</th><th>Quarantined</th><th>State</th><th></th></tr></thead>
+      <tbody>
+        {% for row in entries %}
+        <tr>
+          <td class="mono small ellipsis" title="{{ row['original_path'] }}">{{ row['original_path'] }}</td>
+          <td class="muted small">{{ row['size'] }}</td>
+          <td class="muted nowrap small">{{ row['created_at'] }}</td>
+          <td>
+            {% if row['restored_at'] %}<span class="pill idle">restored</span>
+            {% else %}<span class="pill warn">sealed</span>{% endif %}
+          </td>
+          <td>
+            {% if not row['restored_at'] %}
+            <form hx-post="/quarantine/{{ row['id'] }}/restore" hx-swap="none">
+              <input type="hidden" name="next" value="/threat-scan">
+              <button class="ghost small" type="submit">Restore</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">Nothing in quarantine.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

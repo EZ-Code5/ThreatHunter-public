@@ -1,0 +1,26 @@
+{% if result.ok %}
+<div class="ai-box">
+  <div class="ai-meta">
+    <span class="pill ok">local AI</span>
+    <span class="mono small muted">{{ result.model }}</span>
+    {% if result.cached %}<span class="pill idle">cached</span>{% endif %}
+  </div>
+  <p class="ai-text">{{ result.text }}</p>
+  <form hx-post="/findings/{{ row['id'] }}/explain"
+        hx-target="#ai-finding-{{ row['id'] }}" hx-swap="innerHTML">
+    <input type="hidden" name="refresh" value="1">
+    <button class="ghost small" type="submit">Regenerate</button>
+  </form>
+  <p class="muted small">Generated locally; use it as a second opinion, not a verdict.</p>
+</div>
+{% else %}
+<div class="ai-box">
+  <div class="banner warn">
+    <strong>Local AI unavailable.</strong> {{ result.error }}
+  </div>
+  <p class="muted small">
+    The dashboard and all deterministic checks keep working. Configure or start Qwen4 in
+    <a href="/settings#ai">Settings</a>.
+  </p>
+</div>
+{% endif %}

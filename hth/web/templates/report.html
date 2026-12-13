@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Home Threat Hunter report &middot; {{ generated_at }}</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; padding: 32px; line-height: 1.45;
+         background: #f6f7f9; color: #1c2024; }
+  @media (prefers-color-scheme: dark) { body { background: #131619; color: #e6e9ec; } }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 28px 0 10px; }
+  .muted { color: #6b7785; font-size: 12.5px; }
+  .cards { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
+  .card { border: 1px solid #d8dde3; border-radius: 8px; padding: 10px 14px; min-width: 110px;
+          background: #fff; }
+  @media (prefers-color-scheme: dark) { .card { background: #1a1e22; border-color: #2b3138; } }
+  .card b { display: block; font-size: 22px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 6px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #d8dde3; font-size: 13px;
+           vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: #6b7785; }
+  .sev { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 11.5px;
+         font-weight: 600; }
+  .high { background: #fee4e2; color: #b42318; }
+  .medium { background: #fef0c7; color: #b54708; }
+  .low { background: #e8f0fe; color: #1d4ed8; }
+  .info { background: #eef1f4; color: #616e7c; }
+  pre { white-space: pre-wrap; word-break: break-all; font-size: 11px; margin: 4px 0 0;
+        background: rgba(127,127,127,.08); padding: 6px; border-radius: 6px; }
+  code { font-family: ui-monospace, Consolas, monospace; }
+  footer { margin-top: 36px; font-size: 11.5px; color: #6b7785; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Home Threat Hunter report</h1>
+  <div class="muted">
+    Generated {{ generated_at }} &middot; version {{ version }} &middot;
+    {{ persistence }} auto-start entries &middot; {{ rules }} YARA rules
+  </div>
+
+  <div class="cards">
+    <div class="card"><span class="muted">High</span><b>{{ counts['high'] }}</b></div>
+    <div class="card"><span class="muted">Medium</span><b>{{ counts['medium'] }}</b></div>
+    <div class="card"><span class="muted">Low</span><b>{{ counts['low'] }}</b></div>
+    <div class="card"><span class="muted">Info</span><b>{{ counts['info'] }}</b></div>
+    <div class="card"><span class="muted">Devices</span><b>{{ devices|length }}</b></div>
+    <div class="card"><span class="muted">Quarantined</span><b>{{ quarantine|length }}</b></div>
+  </div>
+
+  <h2>Open findings</h2>
+  {% if findings %}
+  <table>
+    <tr><th>Severity</th><th>Module</th><th>Finding</th><th>Last seen</th></tr>
+    {% for row in findings %}
+    <tr>
+      <td><span class="sev {{ row['severity'] }}">{{ row['severity'] }}</span></td>
+      <td>{{ row['module'] }}</td>
+      <td>
+        <strong>{{ row['title'] }}</strong>
+        {% if row['description'] %}<div class="muted">{{ row['description'] }}</div>{% endif %}
+        {% if row['evidence'] and row['evidence'] != '{}' %}
+        <pre>{{ row['evidence'] }}</pre>
+        {% endif %}
+      </td>
+      <td class="muted">{{ row['last_seen'] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No open findings.</p>
+  {% endif %}
+
+  <h2>Security posture</h2>
+  {% if posture %}
+  <table>
+    <tr><th>Status</th><th>Area</th><th>Check</th><th>Detail</th><th>Last seen</th></tr>
+    {% for row in posture %}
+    <tr>
+      <td><span class="sev {{ row['status'] if row['status'] in ['high','medium','low','info'] else 'info' }}">{{ row['status'] }}</span></td>
+      <td>{{ row['area'] }}</td>
+      <td><code>{{ row['check_name'] }}</code></td>
+      <td class="muted">{{ row['detail'] }}</td>
+      <td class="muted">{{ row['last_seen'] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No posture checks recorded.</p>
+  {% endif %}
+
+  <h2>Network devices</h2>
+  {% if devices %}
+  <table>
+    <tr><th>IP</th><th>MAC</th><th>Type</th><th>Vendor</th><th>Name</th><th>Ports</th><th>Trusted</th><th>First seen</th></tr>
+    {% for device in devices %}
+    <tr>
+      <td>{{ device.ip }}</td>
+      <td><code>{{ device.mac }}</code></td>
+      <td>{{ device.device_type }}</td>
+      <td>{{ device.vendor }}</td>
+      <td>{{ device.label or device.hostname or '-' }}</td>
+      <td>{{ device.ports|join(', ') or '-' }}</td>
+      <td>{{ 'yes' if device.trusted else 'no' }}</td>
+      <td class="muted">{{ device.first_seen }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No network scan has run.</p>
+  {% endif %}
+
+  <h2>Quarantine</h2>
+  {% if quarantine %}
+  <table>
+    <tr><th>Original path</th><th>Size</th><th>State</th><th>Quarantined</th></tr>
+    {% for row in quarantine %}
+    <tr>
+      <td><code>{{ row['original_path'] }}</code></td>
+      <td>{{ row['size'] }}</td>
+      <td>{{ 'restored' if row['restored_at'] else 'sealed' }}</td>
+      <td class="muted">{{ row['created_at'] }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">Nothing in quarantine.</p>
+  {% endif %}
+
+  <h2>Account exposure</h2>
+  {% if emails %}
+  <table>
+    <tr><th>Email</th><th>Breaches</th><th>Last checked</th></tr>
+    {% for row in emails %}
+    <tr>
+      <td>{{ row['address'] }}</td>
+      <td>{{ row['breach_count'] }}</td>
+      <td class="muted">{{ row['last_checked'] or 'never' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if breaches %}
+  <table>
+    <tr><th>Email</th><th>Breach</th><th>Date</th><th>Data exposed</th></tr>
+    {% for row in breaches %}
+    <tr>
+      <td>{{ row.email }}</td>
+      <td>{{ row.name }}</td>
+      <td>{{ row.breach_date }}</td>
+      <td class="muted">{{ row.data_classes|join(', ') }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% endif %}
+  {% else %}
+  <p class="muted">No email addresses saved.</p>
+  {% endif %}
+
+  <h2>Recent scans</h2>
+  {% if scans %}
+  <table>
+    <tr><th>Kind</th><th>State</th><th>Files</th><th>Started</th><th>Finished</th></tr>
+    {% for row in scans %}
+    <tr>
+      <td>{{ row['kind'] }}</td>
+      <td>{{ row['state'] }}</td>
+      <td>{{ row['files_scanned'] }}</td>
+      <td class="muted">{{ row['started_at'] }}</td>
+      <td class="muted">{{ row['finished_at'] or '-' }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% else %}
+  <p class="muted">No scans recorded.</p>
+  {% endif %}
+
+  <footer>
+    Generated locally by Home Threat Hunter {{ version }}. No data left this machine.
+    Indicator coverage: {% for kind, count in indicators.items() %}{{ kind }} {{ count }}{% if not loop.last %}, {% endif %}{% else %}none{% endfor %}.
+  </footer>
+</div>
+</body>
+</html>

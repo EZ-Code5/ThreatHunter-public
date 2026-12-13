@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Watchlist &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Local watchlist</h1>
+    <p class="muted">
+      Your own indicators: a hash, domain, IP address or path you want to find again. They are
+      stored only in this database, matched on every threat scan, and never uploaded. Use this
+      for something you noticed once and want to know whether it appears elsewhere.
+    </p>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head"><h2>Add an indicator</h2></div>
+  <form class="filters" hx-post="/watchlist/add" hx-swap="none">
+    <select name="kind" required>
+      <option value="hash">Hash (MD5 / SHA-1 / SHA-256)</option>
+      <option value="domain">Domain</option>
+      <option value="ip">IP address</option>
+      <option value="path">File or folder path</option>
+    </select>
+    <input type="text" name="value" placeholder="value" required style="min-width:320px">
+    <input type="text" name="note" placeholder="why you care (optional)" style="min-width:260px">
+    <button class="primary" type="submit">Add</button>
+  </form>
+  <p class="muted small">
+    A path ending in a folder matches files beneath it. Hashes are matched against files and
+    running processes; domains against DNS history; IPs against live connections.
+  </p>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Tracked indicators</h2>
+    <span class="muted small">{{ rows|length }} entr{{ 'y' if rows|length == 1 else 'ies' }}</span>
+  </div>
+  {% if rows %}
+  <table class="grid sortable">
+    <thead>
+      <tr><th>Kind</th><th>Value</th><th>Note</th><th>Added</th><th>Last seen</th><th>Matches</th><th></th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td><span class="pill idle">{{ row['kind'] }}</span></td>
+        <td class="mono small break">{{ row['value'] }}</td>
+        <td class="muted small">{{ row['note'] or '-' }}</td>
+        <td class="muted nowrap small">{{ row['created_at']|age }}</td>
+        <td class="muted nowrap small">
+          {% if row['last_matched'] %}{{ row['last_matched']|age }}{% else %}never{% endif %}
+        </td>
+        <td class="mono">{{ row['match_count'] }}</td>
+        <td>
+          <form hx-post="/watchlist/{{ row['id'] }}/delete" hx-swap="none"
+                hx-confirm="Remove this indicator from the local watchlist?">
+            <button class="ghost small" type="submit">Remove</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No local indicators yet. Add a hash, domain, IP or path above.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head"><h2>How matching works</h2></div>
+  <ul class="facts">
+    <li>The threat scan checks the watchlist alongside feed indicators; a hit is a
+      <strong>medium</strong> finding with the exact file, process, DNS name or connection.</li>
+    <li>The persistence audit checks watched paths and hashes against auto-start entries.</li>
+    <li>Nothing is blocked, quarantined or uploaded automatically. Remove an entry at any time.</li>
+  </ul>
+</section>
+{% endblock %}

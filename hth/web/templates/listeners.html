@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% block title %}Open ports &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Open ports on this PC</h1>
+    <p class="muted">
+      What is accepting connections here, which program owns it, and whether that is expected.
+      The Network page looks at other devices; this looks at this machine.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/listeners" hx-swap="none">
+      <button class="primary" type="submit">Scan listening ports</button>
+    </form>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ active['message'] or 'working' }}</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card"><span class="card-label">Listening sockets</span><span class="card-value">{{ stats['total'] }}</span></div>
+  <div class="card {% if stats['exposed'] %}sev-medium{% endif %}">
+    <span class="card-label">Reachable beyond loopback</span><span class="card-value">{{ stats['exposed'] }}</span>
+  </div>
+  <div class="card"><span class="card-label">Unexpected port</span><span class="card-value">{{ stats['unexpected'] }}</span></div>
+  <div class="card {% if stats['unsigned'] %}sev-medium{% endif %}">
+    <span class="card-label">Unsigned binary</span><span class="card-value">{{ stats['unsigned'] }}</span>
+  </div>
+  <div class="card wide">
+    <span class="card-label">Last inventory</span>
+    <span class="card-value small">{{ last_run['finished_at']|age if last_run else 'never' }}</span>
+    <span class="card-sub">part of the full audit</span>
+  </div>
+</section>
+
+{% if rows %}
+<table class="grid compact sortable">
+  <thead>
+    <tr>
+      <th>Port</th><th>Address</th><th>Scope</th><th>Process</th><th>Program</th>
+      <th>Signature</th><th>Expected</th><th>First seen</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr class="{% if row['scope'] == 'lan' and not row['expected'] %}row-fail{% endif %}">
+      <td class="mono strong">{{ row['port'] }}</td>
+      <td class="mono small">{{ row['address'] }}</td>
+      <td>
+        {% if row['scope'] == 'lan' %}
+        <span class="pill warn">network</span>
+        {% else %}
+        <span class="pill idle">loopback</span>
+        {% endif %}
+      </td>
+      <td class="small">{{ row['process'] or 'unknown' }}</td>
+      <td class="mono small ellipsis" title="{{ row['exe'] or '' }}">{{ row['exe'] or '-' }}</td>
+      <td class="small">
+        {% if row['sig_status'] == 'valid' %}
+        <span class="pill ok">signed</span>
+        <div class="muted small">{{ row['signer'] or '' }}</div>
+        {% elif row['sig_status'] in ['unsigned','invalid','untrusted'] %}
+        <span class="pill fail">{{ row['sig_status'] }}</span>
+        {% else %}
+        <span class="pill">{{ row['sig_status'] or 'unknown' }}</span>
+        {% endif %}
+      </td>
+      <td>
+        {% if row['expected'] %}<span class="pill idle">expected</span>
+        {% else %}<span class="pill warn">unexpected</span>{% endif %}
+      </td>
+      <td class="muted nowrap small">{{ row['first_seen'] }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted small">
+  "Expected" means a known service port (SSH, SMB, RDP, mDNS…), or inside the Windows dynamic
+  range (49152+), on a binary outside user-writable folders. Anything else is worth a look,
+  especially with no publisher.
+</p>
+{% else %}
+<p class="empty">
+  No inventory yet. Press "Scan listening ports", or run a full audit.
+</p>
+{% endif %}
+{% endblock %}

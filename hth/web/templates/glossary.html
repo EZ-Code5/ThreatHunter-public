@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Glossary &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Plain-English glossary</h1>
+    <p class="muted">
+      The technical words this app uses, in one place. No marketing, no jargon loop - if a
+      finding says LOLBin or ASR, this page explains what that means for your PC.
+    </p>
+  </div>
+  <div class="actions">
+    <input type="search" id="glossary-filter" placeholder="Filter terms…" aria-label="Filter terms"
+           style="min-width:220px">
+  </div>
+</header>
+
+{% if not groups %}
+<p class="empty">No terms yet.</p>
+{% endif %}
+
+{% for letter, entries in groups %}
+<section class="panel glossary-group" data-letter="{{ letter }}">
+  <div class="panel-head">
+    <h2>{{ letter }}</h2>
+    <span class="muted small">{{ entries|length }} term{{ '' if entries|length == 1 else 's' }}</span>
+  </div>
+  <div class="glossary-list">
+    {% for term, definition in entries %}
+    <div class="glossary-term" data-term="{{ term|lower }} {{ definition|lower }}">
+      <strong>{{ term }}</strong>
+      <span>{{ definition }}</span>
+    </div>
+    {% endfor %}
+  </div>
+</section>
+{% endfor %}
+
+<p class="muted small">
+  The glossary is also linked from the finding drawer. Definitions are intentionally short;
+  the reference links on individual findings point to the authoritative documentation.
+</p>
+{% endblock %}

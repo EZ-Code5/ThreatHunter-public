@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Persistence &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Persistence</h1>
+    <p class="muted">
+      Everything Windows starts automatically: registry Run keys, Startup folders, scheduled tasks,
+      services, WMI subscriptions, shell extensions and browser extensions.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/persistence" hx-swap="none">
+      <button class="primary" type="submit">Rescan</button>
+    </form>
+  </div>
+</header>
+
+<section class="cards tight">
+  <div class="card"><span class="card-label">Entries</span><span class="card-value">{{ stats['total'] }}</span></div>
+  <div class="card sev-medium"><span class="card-label">Unsigned / invalid</span><span class="card-value">{{ stats['unsigned'] }}</span></div>
+  <div class="card"><span class="card-label">Disabled by you</span><span class="card-value">{{ disabled_count }}</span></div>
+  <div class="card wide">
+    <span class="card-label">Last scan</span>
+    <span class="card-value small">{{ last_scan['finished_at'] if last_scan else 'never' }}</span>
+  </div>
+</section>
+
+<div class="filters">
+  <a class="chip {% if not location %}active{% endif %}" href="/persistence">all</a>
+  {% for name in locations %}
+  <a class="chip {% if location == name %}active{% endif %}" href="/persistence?location={{ name }}">{{ name }}</a>
+  {% endfor %}
+  <span class="spacer"></span>
+  <span class="muted small">showing {{ shown }} of {{ stats['total'] }} (raise "rows per page" in Settings)</span>
+</div>
+
+{% if rows %}
+<table class="grid compact">
+  <thead>
+    <tr>
+      <th>Name</th><th>Location</th><th>Command / path</th><th>Signature</th>
+      <th>Seen</th><th>State</th><th></th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    <tr class="{% if row['disabled_action_id'] %}row-disabled{% endif %}">
+      <td>
+        <div class="strong">{{ row['name'] }}</div>
+        {% if row['key_path'] %}<div class="muted small mono">{{ row['key_path'] }}</div>{% endif %}
+      </td>
+      <td class="muted small">{{ row['location'] }}</td>
+      <td class="mono small ellipsis" title="{{ row['command'] }}">{{ row['command'] or '-' }}</td>
+      <td class="small">
+        {% if row['sig_status'] == 'valid' %}
+          <span class="pill ok">signed</span>
+          <div class="muted small">{{ row['signer'] or '' }}</div>
+        {% elif row['sig_status'] in ['unsigned','invalid','untrusted'] %}
+          <span class="pill fail">{{ row['sig_status'] }}</span>
+        {% else %}
+          <span class="pill">{{ row['sig_status'] or 'unknown' }}</span>
+        {% endif %}
+      </td>
+      <td class="muted nowrap small">{{ row['first_seen'] }}</td>
+      <td>
+        {% if row['disabled_action_id'] %}
+          <span class="pill idle">disabled</span>
+        {% elif row['enabled'] %}
+          <span class="pill ok">active</span>
+        {% else %}
+          <span class="pill">inactive</span>
+        {% endif %}
+      </td>
+      <td class="action-cell">
+        {% if not row['disabled_action_id'] and row['location'] in ['run','shell_run','startup','scheduled_task'] %}
+        <form hx-post="/persistence/{{ row['id'] }}/disable" hx-swap="none"
+              hx-confirm="Disable this auto-start entry? A backup is written first and it can be restored from the audit log.">
+          <button class="ghost small" type="submit">Disable</button>
+        </form>
+        {% elif row['location'] == 'service' %}
+          <span class="muted small" title="Stopping a service can break Windows, so this app never does it.">read-only</span>
+        {% endif %}
+        {% if row['disabled_action_id'] %}
+        <form hx-post="/actions/{{ row['disabled_action_id'] }}/undo" hx-swap="none">
+          <input type="hidden" name="next" value="/persistence">
+          <button class="ghost small" type="submit">Restore</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+{% else %}
+<p class="empty">No entries stored yet. Run a persistence scan.</p>
+{% endif %}
+{% endblock %}

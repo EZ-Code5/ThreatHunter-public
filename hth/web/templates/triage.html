@@ -1,0 +1,169 @@
+{% extends "base.html" %}
+{% block title %}Triage &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Triage inbox</h1>
+    <p class="muted">
+      New findings grouped by module and reason. Decide once per group, or tick several groups
+      and apply one status to all of them. J/K moves, A acknowledges, F marks a false positive,
+      R resolves.
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button ghost" href="/findings?status=new">Open the full findings list</a>
+  </div>
+</header>
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Groups</span>
+    <span class="card-value">{{ groups|length }}</span>
+    <span class="card-sub">grouped decisions</span>
+  </div>
+  <div class="card {% if total %}sev-medium{% endif %}">
+    <span class="card-label">New findings</span>
+    <span class="card-value">{{ total }}</span>
+    <span class="card-sub">waiting for a decision</span>
+  </div>
+  <div class="card sev-high">
+    <span class="card-label">High</span>
+    <span class="card-value">{{ counts['high'] }}</span>
+    <span class="card-sub">review first</span>
+  </div>
+  <div class="card sev-medium">
+    <span class="card-label">Medium</span>
+    <span class="card-value">{{ counts['medium'] }}</span>
+    <span class="card-sub">after the high ones</span>
+  </div>
+</section>
+
+<form id="triage-bulk-form" class="triage-bulk" hx-post="/triage/status" hx-swap="none">
+  <label class="check"><input type="checkbox" id="triage-all"> Select all</label>
+  <input type="hidden" name="ids" id="triage-ids" value="">
+  <input type="hidden" name="next" value="/triage">
+  <span class="spacer"></span>
+  <button class="ghost small" type="submit" name="status" value="acknowledged"
+          title="Acknowledge the selected groups">Acknowledge</button>
+  <button class="ghost small" type="submit" name="status" value="false_positive"
+          title="Mark the selected groups as false positives">False positive</button>
+  <button class="ghost small" type="submit" name="status" value="resolved"
+          title="Resolve the selected groups">Resolve</button>
+  <span class="muted small" id="triage-count">0 selected</span>
+</form>
+
+{% if groups %}
+<div class="triage-list">
+  {% for group in groups %}
+  <div class="triage-item" tabindex="0" data-ids="{{ group['id_text'] }}">
+    <input type="checkbox" class="triage-check" value="{{ group['id_text'] }}"
+           aria-label="Select {{ group['title'] }}">
+    <div class="triage-main">
+      <div class="triage-meta">
+        <span class="sev sev-{{ group['severity'] }}">{{ group['severity'] }}</span>
+        <span class="mono small muted">{{ group['module'] }}</span>
+        <span class="muted small">
+          {{ group['count'] }} finding{{ '' if group['count'] == 1 else 's' }}
+        </span>
+      </div>
+      <div class="triage-title">
+        {{ group['title'] }}
+        {% if group['count'] > 1 %}<span class="muted small">and {{ group['count'] - 1 }} similar</span>{% endif %}
+      </div>
+      {% if ai_ready %}
+      <div id="ai-group-{{ group['id_text']|replace(',', '-') }}" class="ai-group-slot">
+        <form hx-post="/triage/explain"
+              hx-target="#ai-group-{{ group['id_text']|replace(',', '-') }}"
+              hx-swap="innerHTML">
+          <input type="hidden" name="ids" value="{{ group['id_text'] }}">
+          <button class="ghost small" type="submit">Explain group locally</button>
+        </form>
+      </div>
+      {% endif %}
+      <div class="muted small">
+        first seen {{ group['first_seen']|age }} &middot; last {{ group['last_seen']|age }}
+      </div>
+      {% if group['count'] > 1 %}
+      <details class="evidence">
+        <summary>show the group</summary>
+        <ul class="triage-titles">
+          {% for title in group['titles'] %}
+          <li>{{ title }}</li>
+          {% endfor %}
+        </ul>
+      </details>
+      {% endif %}
+    </div>
+    <form class="triage-actions" hx-post="/triage/status" hx-swap="none">
+      <input type="hidden" name="ids" value="{{ group['id_text'] }}">
+      <input type="hidden" name="next" value="/triage">
+      <button class="ghost small" type="submit" name="status" value="acknowledged"
+              data-key="a" title="Acknowledge this group (A)">Ack</button>
+      <button class="ghost small" type="submit" name="status" value="false_positive"
+              data-key="f" title="False positive (F)">False +</button>
+      <button class="ghost small" type="submit" name="status" value="resolved"
+              data-key="r" title="Resolve (R)">Resolve</button>
+    </form>
+  </div>
+  {% endfor %}
+</div>
+{% else %}
+<div class="banner ok">Inbox zero. Nothing new is waiting for a decision.</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+  (function () {
+    var form = document.getElementById('triage-bulk-form');
+    if (!form) return;
+    var ids = document.getElementById('triage-ids');
+    var counter = document.getElementById('triage-count');
+    var all = document.getElementById('triage-all');
+    var checks = function () {
+      return Array.prototype.slice.call(document.querySelectorAll('.triage-check'));
+    };
+    function update() {
+      var picked = checks().filter(function (c) { return c.checked; }).map(function (c) { return c.value; });
+      ids.value = picked.join(',');
+      var n = ids.value ? ids.value.split(',').length : 0;
+      counter.textContent = n + ' finding' + (n === 1 ? '' : 's') + ' selected';
+      if (all) all.checked = checks().length > 0 && checks().every(function (c) { return c.checked; });
+    }
+    document.addEventListener('change', function (event) {
+      var target = event.target;
+      if (target === all) {
+        checks().forEach(function (c) { c.checked = all.checked; });
+      }
+      if (target === all || (target.classList && target.classList.contains('triage-check'))) {
+        update();
+      }
+    });
+
+    var index = -1;
+    document.addEventListener('keydown', function (event) {
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      var tag = (event.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      var items = Array.prototype.slice.call(document.querySelectorAll('.triage-item'));
+      if (!items.length) return;
+      var key = event.key.toLowerCase();
+      if (key === 'j' || key === 'k') {
+        event.preventDefault();
+        index = key === 'j' ? Math.min(items.length - 1, index + 1) : Math.max(0, index - 1);
+        items[index].focus();
+        items[index].scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      if (key === 'a' || key === 'f' || key === 'r') {
+        var current = event.target.closest ? event.target.closest('.triage-item') : null;
+        if (!current) return;
+        var button = current.querySelector('button[data-key="' + key + '"]');
+        if (button) { event.preventDefault(); button.click(); }
+      }
+    });
+    update();
+  })();
+</script>
+{% endblock %}

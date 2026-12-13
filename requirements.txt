@@ -1,0 +1,24 @@
+# Home Threat Hunter - runtime dependencies (exact pins of the validated build).
+# Install:  .venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# Deliberately not included: SQLAlchemy/Alembic (stdlib sqlite3 + numbered SQL
+# migrations), python-magic (needs libmagic DLL on Windows), the `wmi` package
+# (unmaintained; we use winreg + schtasks + CIM through PowerShell).
+#
+# Added in later phases: cryptography (encrypted quarantine, phase 3),
+# regipy (Amcache/ShimCache forensics, phase 7).
+
+fastapi==0.167.0
+uvicorn==0.56.0
+jinja2==3.1.6
+python-multipart==0.0.34
+httpx==0.29.0
+psutil==7.2.2
+pywin32==312
+keyring==25.7.0
+signify==0.9.3
+yara-python==4.5.4
+# Time zone database: Windows has none built in, and display uses America/Vancouver.
+tzdata==2026.6
+# Optional: Windows toast notifications. Wrapped so its absence is non-fatal.
+win11toast==0.36.3

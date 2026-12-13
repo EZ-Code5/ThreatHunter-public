@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environment
+.venv/
+venv/
+
+# Local app data (never commit runtime state)
+*.db
+*.db-wal
+*.db-shm
+*.log
+quarantine/
+backups/
+.cache/
+
+# Personal/local details (never commit)
+LOCAL-NOTES.md
+local/
+docs/local/
+config/local.toml
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Test output
+tests/_artifacts/
+scratch/
+
+# security-audit run artifacts (never committed)
+.audit/

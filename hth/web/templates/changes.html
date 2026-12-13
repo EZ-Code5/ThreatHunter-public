@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Changes &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Change watcher</h1>
+    <p class="muted">
+      Sensitive files are baselined and compared on every scan. A change is reported once and
+      can be accepted to update the baseline. The same scan watches for ransomware: a ransom-note
+      filename, an encrypted extension (.locked, .encrypted) or 50+ files changing at once.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/changewatch" hx-swap="none">
+      <button class="primary" type="submit">Scan for changes</button>
+    </form>
+  </div>
+</header>
+
+<section class="cards tight">
+  <div class="card"><span class="card-label">Watched files</span><span class="card-value">{{ stats['files'] }}</span></div>
+  <div class="card"><span class="card-label">Locations</span><span class="card-value">{{ stats['roots'] }}</span></div>
+  <div class="card {% if stats['pending'] %}sev-medium{% endif %}">
+    <span class="card-label">Pending changes</span><span class="card-value">{{ stats['pending'] }}</span>
+  </div>
+  <div class="card wide">
+    <span class="card-label">Last scan</span>
+    <span class="card-value small">{{ last_scan['finished_at'] if last_scan else 'never' }}</span>
+    <span class="card-sub">Browser extension folders are watched at manifest level only</span>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Pending changes</h2>
+    <span class="muted small">Accept means "this was me" and refreshes the baseline for that path.</span>
+  </div>
+  {% if pending %}
+  <table class="grid">
+    <thead><tr><th>Severity</th><th>Change</th><th>Location</th><th>Detected</th><th></th></tr></thead>
+    <tbody>
+      {% for row in pending %}
+      <tr>
+        <td><span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span></td>
+        <td>
+          <div class="finding-title">{{ row['title'] }}</div>
+          <div class="finding-desc">{{ row['description'] }}</div>
+        </td>
+        <td class="mono small ellipsis">{{ row['entity_ref'] }}</td>
+        <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+        <td class="action-cell">
+          {% set parts = (row['entity_ref'] or '|').split('|', 1) %}
+          <form hx-post="/changes/accept" hx-swap="none">
+            <input type="hidden" name="root" value="{{ parts[0] }}">
+            <input type="hidden" name="rel_path" value="{{ parts[1] if parts|length > 1 else '' }}">
+            <button class="ghost small" type="submit">Accept</button>
+          </form>
+          <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
+            <input type="hidden" name="status" value="false_positive">
+            <button class="ghost small" type="submit">Ignore</button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No unaccepted changes.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Watched locations</h2>
+    <span class="muted small">Add extra files or folders you care about</span>
+  </div>
+  <form class="inline-form add-path" hx-post="/changes/roots" hx-swap="none">
+    <input type="text" name="path" placeholder="C:\Users\you\Documents\important.txt" size="52">
+    <button class="ghost small" type="submit">Add path</button>
+  </form>
+
+  {% if roots %}
+  <table class="grid compact">
+    <thead><tr><th>Location</th><th>Files</th><th>Last seen</th><th></th></tr></thead>
+    <tbody>
+      {% for row in roots %}
+      <tr>
+        <td class="mono small ellipsis" title="{{ row['root'] }}">{{ row['root'] }}</td>
+        <td class="muted">{{ row['files'] }}</td>
+        <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+        <td>
+          {% if row['root'] in extra %}
+          <form hx-post="/changes/roots/remove" hx-swap="none">
+            <input type="hidden" name="path" value="{{ row['root'] }}">
+            <button class="ghost small" type="submit">Stop watching</button>
+          </form>
+          {% else %}
+          <span class="muted small">built-in</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Nothing baselined yet. Run a scan to create the baseline.</p>
+  {% endif %}
+</section>
+{% endblock %}

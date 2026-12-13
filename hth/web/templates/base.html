@@ -1,0 +1,141 @@
+{% from "partials/icons.html" import ico %}
+<!doctype html>
+<html lang="en" data-theme="{{ theme if theme in ('light','dark') else ('auto' if theme == 'auto' else 'dark') }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{{ app_name }}{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css?v={{ version }}">
+  <script src="/static/vendor/htmx.min.js" defer></script>
+  <script src="/static/app.js?v={{ version }}" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">{{ ico('shield', 19) }}</span>
+      <span class="brand-text">
+        <span class="brand-name">Threat Hunter</span>
+        <span class="brand-ver">v{{ version }} · local</span>
+      </span>
+    </div>
+
+    <div class="host-card">
+      <div class="host-status"><span class="dot ok"></span> SENSOR ONLINE</div>
+      <div class="host-metrics">
+        <div><strong>{{ side['open'] }}</strong><span>findings</span></div>
+        <div><strong>{{ side['cis_score'] }}%</strong><span>CIS</span></div>
+        <div><strong>{{ side['feeds_short'] }}</strong><span>feeds</span></div>
+      </div>
+    </div>
+
+    <nav>
+      {% for group, items in nav %}
+      {% set ns = namespace(active=false) %}
+      {% for key, href, label, icon in items %}
+        {% if key == page %}{% set ns.active = true %}{% endif %}
+      {% endfor %}
+      <details class="nav-group"{% if ns.active %} open{% endif %}>
+        <summary class="nav-group-label">{{ group }}</summary>
+        {% for key, href, label, icon in items %}
+          <a href="{{ href }}"{% if page == key %} class="active"{% endif %}>
+            <span class="nav-ico">{{ ico(icon, 17) }}</span>
+            <span class="nav-label">{{ label }}</span>
+            {% if key == 'findings' and side['open'] %}<span class="nav-count">{{ side['open'] }}</span>{% endif %}
+          </a>
+        {% endfor %}
+      </details>
+      {% endfor %}
+    </nav>
+
+    <div class="sidebar-foot">
+      <span class="dot ok"></span>
+      <span class="foot-text">127.0.0.1 · times PT</span>
+      <form class="theme-toggle" hx-post="/theme" hx-swap="none">
+        <input type="hidden" name="value" value="{{ 'dark' if theme == 'light' else 'light' }}">
+        <input type="hidden" name="next" value="{{ request.url.path }}">
+        <button class="icon-btn" type="submit"
+                title="Switch to {{ 'dark' if theme == 'light' else 'light' }} theme"
+                aria-label="Switch theme">
+          {{ ico('moon' if theme == 'light' else 'sun', 15) }}
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <form class="topsearch" action="/findings" method="get">
+        {{ ico('search', 15) }}
+        <input type="search" name="q" placeholder="Search findings…" aria-label="Search findings">
+        <kbd>/</kbd>
+      </form>
+      <div class="ticker{% if ticker_alert %} ticker-alert{% endif %}">
+        <span class="live-dot"></span>
+        <span class="ticker-text">{{ ticker }}</span>
+      </div>
+      <div class="top-actions">
+        {% if admin_badge and admin_badge['needed'] %}
+        <a class="health admin" href="/setup"
+           title="One elevated audit unlocks: {{ admin_badge['unlocks']|join('; ') }}">
+          needs admin
+        </a>
+        {% endif %}
+        <a class="health" href="/setup"><span class="dot ok"></span>{{ side['open'] }} open</a>
+        <span class="clock" id="clock">{{ clock_time }} PT</span>
+        <a class="icon-btn" href="/map" title="World map" aria-label="World map">{{ ico('globe', 16) }}</a>
+      </div>
+    </header>
+
+    <main id="main">
+      {% if notice %}<div class="banner ok">{{ notice }}</div>{% endif %}
+      {% if error %}<div class="banner err">{{ error }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+
+<script>
+  document.body.addEventListener('htmx:configRequest', function (evt) {
+    evt.detail.headers['X-HTH-CSRF'] = '{{ csrf_token }}';
+  });
+  document.body.addEventListener('htmx:responseError', function (evt) {
+    console.error('request failed', evt.detail);
+  });
+
+  (function () {
+    var nav = document.querySelector('.sidebar nav');
+    var activeNav = nav && nav.querySelector('a.active');
+    if (nav && activeNav) {
+      // Scroll only the nav list; scrollIntoView would also move the sidebar.
+      var navTop = nav.getBoundingClientRect().top;
+      var itemTop = activeNav.getBoundingClientRect().top;
+      var offset = itemTop - navTop + nav.scrollTop;
+      if (offset < nav.scrollTop || offset + activeNav.offsetHeight > nav.scrollTop + nav.clientHeight) {
+        nav.scrollTop = offset - nav.clientHeight / 2 + activeNav.offsetHeight / 2;
+      }
+    }
+    var clock = document.getElementById('clock');    if (!clock) return;
+    var format = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/Vancouver', hour: '2-digit', minute: '2-digit', hour12: true
+    });
+    function tick() {
+      clock.textContent = format.format(new Date())
+        .replace(/\s?(AM|PM)/, function (m) { return m.trim().toLowerCase(); }) + ' PT';
+    }
+    tick();
+    setInterval(tick, 30000);
+
+    // "/" focuses the findings search, matching the template's shortcut hint.
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      var tag = (event.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+      var input = document.querySelector('.topsearch input');
+      if (input) { event.preventDefault(); input.focus(); }
+    });
+  })();
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

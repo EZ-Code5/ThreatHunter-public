@@ -1,0 +1,287 @@
+{% extends "base.html" %}
+{% block title %}Dashboard &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<div class="banner {{ verdict.css }}" id="verdict">
+  <div class="verdict">
+    <strong>{{ verdict.headline }}</strong>
+    {% if verdict.detail %}<span class="verdict-detail">{{ verdict.detail }}</span>{% endif %}
+    {% if verdict.actions %}
+    <span class="verdict-actions">
+      {% for action in verdict.actions %}
+      <a class="link small" href="{{ action['href'] }}">{{ action['label'] }}</a>
+      {% endfor %}
+    </span>
+    {% endif %}
+  </div>
+</div>
+
+{% if admin_badge and admin_badge['needed'] %}
+<div class="banner warn admin-callout">
+  <span class="pill warn">needs admin</span>
+  <span>
+    One elevated audit can read the sources Windows hides:
+    {{ admin_badge['unlocks'][:3]|join(' · ') }}{% if admin_badge['unlocks']|length > 3 %} and
+    {{ admin_badge['unlocks']|length - 3 }} more{% endif %}{% if admin_badge['unknown_controls'] %};
+    {{ admin_badge['unknown_controls'] }} CIS control(s) are unknown{% endif %}.
+  </span>
+  <form hx-post="/jobs/audit" hx-swap="none">
+    <input type="hidden" name="elevated" value="1">
+    <button class="ghost small" type="submit">Run elevated audit</button>
+  </form>
+</div>
+{% endif %}
+
+<header class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="muted">
+      Local, read-only checks. Nothing is changed without you pressing a button.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/refresh" hx-swap="none"
+          hx-on::after-request="setTimeout(() => htmx.trigger('#jobs-panel', 'refresh'), 400)">
+      <button class="primary" type="submit"
+              title="Updates feeds, the software inventory, the full audit, connections, then runs a quick threat scan">
+        Refresh &amp; scan
+      </button>
+    </form>
+    <form hx-post="/jobs/refresh" hx-swap="none"
+          hx-on::after-request="setTimeout(() => htmx.trigger('#jobs-panel', 'refresh'), 400)">
+      <input type="hidden" name="elevated" value="1">
+      <button class="ghost" type="submit"
+              title="Same refresh, plus administrator-only sources such as Sysmon event 22, the Security log and audit policy. One UAC prompt.">
+        Refresh &amp; scan (elevated)
+      </button>
+    </form>
+    <form hx-post="/jobs/audit" hx-swap="none">
+      <button type="submit">Run full audit</button>
+    </form>
+    <form hx-post="/jobs/defender" hx-swap="none">
+      <button type="submit">Defender check</button>
+    </form>
+    <form hx-post="/jobs/persistence" hx-swap="none">
+      <button type="submit">Persistence scan</button>
+    </form>
+    <form hx-post="/jobs/audit" hx-swap="none">
+      <input type="hidden" name="elevated" value="1">
+      <button type="submit" class="ghost" title="Prompts for administrator rights once, then exits">
+        Full audit (elevated)
+      </button>
+    </form>
+  </div>
+</header>
+
+<section class="cards">
+  <a class="card sev-high" href="/findings?severity=high">
+    <span class="card-label">High</span>
+    <span class="card-value">{{ counts['high'] }}</span>
+    <span class="card-sub">show only high</span>
+  </a>
+  <a class="card sev-medium" href="/findings?severity=medium">
+    <span class="card-label">Medium</span>
+    <span class="card-value">{{ counts['medium'] }}</span>
+    <span class="card-sub">show only medium</span>
+  </a>
+  <a class="card sev-low" href="/findings?severity=low">
+    <span class="card-label">Low</span>
+    <span class="card-value">{{ counts['low'] }}</span>
+    <span class="card-sub">show only low</span>
+  </a>
+  <a class="card" href="/findings?severity=info">
+    <span class="card-label">Info</span>
+    <span class="card-value">{{ counts['info'] }}</span>
+    <span class="card-sub">show only info</span>
+  </a>
+  <a class="card" href="/findings">
+    <span class="card-label">New (24h)</span>
+    <span class="card-value">{{ recent_new }}</span>
+    <span class="card-sub">all open findings</span>
+  </a>
+  <a class="card" href="/cis">
+    <span class="card-label">CIS L1 score</span>
+    <span class="card-value small">
+      {% if cis.total %}{{ cis.score }}% &middot; grade {{ cis.grade }}{% else %}not assessed{% endif %}
+    </span>
+    <span class="card-sub">
+      {% if cis.total %}
+        {{ cis.passed }} passing, {{ cis.failed }} failing, {{ cis.unknown }} unknown
+      {% else %}
+        run the CIS benchmark
+      {% endif %}
+    </span>
+    {% if cis_spark['points'] %}
+    <svg class="mini-spark" viewBox="0 0 110 28" preserveAspectRatio="none" aria-hidden="true">
+      <polyline points="{{ cis_spark['points'] }}"></polyline>
+      {% if cis_spark['end'] %}
+      <circle class="spark-dot" cx="{{ cis_spark['end']['x'] }}" cy="{{ cis_spark['end']['y'] }}" r="2"></circle>
+      {% endif %}
+    </svg>
+    {% endif %}
+  </a>
+  <a class="card wide {% if intel.stale %}sev-medium{% endif %}" href="/threat-scan">
+    <span class="card-label">Threat intel</span>
+    <span class="card-value small">{{ intel.total }} stored</span>
+    <span class="card-sub">
+      {{ intel.matchable }} matchable &middot; updated {{ intel.age }}
+    </span>
+  </a>
+  <div class="card wide">
+    <span class="card-label">Auto-start entries</span>
+    <span class="card-value">{{ persistence_stats['total'] }}</span>
+    <span class="card-sub">{{ persistence_stats['unsigned'] }} unsigned or invalid</span>
+  </div>
+  <div class="card wide">
+    <span class="card-label">Last completed run</span>
+    {% if last_job %}
+      <span class="card-value small">{{ labels.get(last_job['kind'], last_job['kind']) }}</span>
+      <span class="card-sub">{{ last_job['finished_at'] }}</span>
+    {% else %}
+      <span class="card-value small">never</span>
+      <span class="card-sub">run an audit to populate this page</span>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel digest-panel">
+  <div class="panel-head">
+    <h2>Since yesterday</h2>
+    <span class="muted small">{{ digest.summary }}</span>
+  </div>
+  <div class="digest-grid">
+    <a class="digest-tile" href="/findings?status=new">
+      <span class="digest-label">New findings</span>
+      <strong>{{ digest.findings.total }}</strong>
+      <span class="digest-sub">
+        {% if digest.findings.total %}
+          {{ digest.findings.by_severity['high'] }} high &middot;
+          {{ digest.findings.by_severity['medium'] }} medium
+        {% else %}none{% endif %}
+      </span>
+    </a>
+    <a class="digest-tile" href="/persistence">
+      <span class="digest-label">Auto-starts</span>
+      <strong>{{ digest.persistence.total }}</strong>
+      <span class="digest-sub">{{ digest.persistence['items']|length }} location(s)</span>
+    </a>
+    <a class="digest-tile" href="/network">
+      <span class="digest-label">Devices</span>
+      <strong>{{ digest.devices.total }}</strong>
+      <span class="digest-sub">
+        {% if digest.devices['items'] %}
+          {{ digest.devices['items'][0]['hostname'] or digest.devices['items'][0]['ip'] or 'new device' }}
+        {% else %}none{% endif %}
+      </span>
+    </a>
+    <a class="digest-tile" href="/listeners">
+      <span class="digest-label">Listeners</span>
+      <strong>{{ digest.listeners.total }}</strong>
+      <span class="digest-sub">new sockets</span>
+    </a>
+    <a class="digest-tile" href="/map">
+      <span class="digest-label">Outbound</span>
+      <strong>{{ digest.endpoints }}</strong>
+      <span class="digest-sub">new destinations</span>
+    </a>
+    <a class="digest-tile" href="/domains">
+      <span class="digest-label">Domains</span>
+      <strong>{{ digest.domains }}</strong>
+      <span class="digest-sub">first seen</span>
+    </a>
+  </div>
+  {% if digest.findings['items'] %}
+  <div class="digest-findings">
+    {% for item in digest.findings['items'][:3] %}
+    <a class="digest-finding" href="/findings?status=new">
+      <span class="sev sev-{{ item['severity'] }}">{{ item['severity'] }}</span>
+      <span>{{ item['title'] }}</span>
+    </a>
+    {% endfor %}
+  </div>
+  {% endif %}
+</section>
+
+<div class="map-layout">
+  <section class="panel map-panel">
+    <div class="panel-head">
+      <h2>Global connections</h2>
+      <a class="link small" href="/map">open the map</a>
+    </div>
+    {% set view = map_view %}
+    {% include "partials/world_map.html" %}
+    <div class="map-legend">
+      <span><i class="legend-dot home"></i> this PC</span>
+      <span><i class="legend-dot dest"></i> destination country</span>
+      <span>{{ map_view['nodes']|length }} located</span>
+    </div>
+  </section>
+
+  <div class="map-side">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Latest findings</h2>
+        <a class="link small" href="/findings">view all {{ total_findings }}</a>
+      </div>
+      {% if recent %}
+      <div class="findings-mini">
+        {% for row in recent[:6] %}
+        <a class="mini-finding" href="/findings?severity={{ row['severity'] }}">
+          <span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span>
+          <span class="mini-title">{{ row['title'] }}</span>
+          <span class="mini-module">{{ row['module'] }}</span>
+        </a>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty">No findings yet. Run the full audit to populate this list.</p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+{% if ai_ready %}
+<section class="panel" id="ai-brief-panel">
+  <div class="panel-head">
+    <h2>Today's brief</h2>
+    <span class="muted small">local AI &middot; last 24 hours</span>
+  </div>
+  <div id="ai-brief-body">
+    <form hx-post="/ai/brief" hx-target="#ai-brief-body" hx-swap="innerHTML">
+      <button class="ghost small" type="submit">Summarise the last 24 hours</button>
+      <span class="muted small">Built from this dashboard's deterministic counts; nothing is uploaded.</span>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Security posture</h2>
+    <span class="muted small">{{ failing|length }} issue(s) worth a look</span>
+  </div>
+  {% include "partials/security_state.html" %}
+  <div class="defender-actions">
+    <form hx-post="/defender/update" hx-swap="none">
+      <button class="ghost small" type="submit">Update signatures</button>
+    </form>
+    <form hx-post="/defender/scan" hx-swap="none">
+      <button class="ghost small" type="submit" title="A quick scan can take several minutes">
+        Quick scan
+      </button>
+    </form>
+    {% if defender_state %}
+    <span class="muted small">
+      {{ defender_state['message'] }}
+      {% if defender_state['at'] %}&middot; {{ defender_state['at']|age }}{% endif %}
+    </span>
+    {% else %}
+    <span class="muted small">
+      Both actions use Defender as configured; neither changes a setting or elevates on its own.
+    </span>
+    {% endif %}
+  </div>
+</section>
+
+{% include "partials/jobs.html" %}
+{% endblock %}

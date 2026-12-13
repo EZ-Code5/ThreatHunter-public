@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Accounts &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Account hygiene</h1>
+    <p class="muted">
+      Breach exposure for your email addresses, password checks by k-anonymity, and a
+      local reuse audit of a password-manager export. Passwords are never stored.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/accounts/check" hx-swap="none">
+      <button class="primary" type="submit">Check breaches</button>
+    </form>
+  </div>
+</header>
+
+<div id="acc-body">
+  {% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+  <div class="banner ok">{{ active['message'] or 'checking' }}</div>
+  <div hx-get="/accounts" hx-trigger="every 3s" hx-select="#acc-body" hx-target="#acc-body" hx-swap="outerHTML"></div>
+  {% endif %}
+
+  <section class="cards tight">
+    <div class="card"><span class="card-label">Addresses</span><span class="card-value">{{ stats['emails'] }}</span></div>
+    <div class="card {% if stats['exposed'] %}sev-medium{% endif %}">
+      <span class="card-label">Exposed</span><span class="card-value">{{ stats['exposed'] }}</span>
+    </div>
+    <div class="card"><span class="card-label">Breach records</span><span class="card-value">{{ stats['breaches'] }}</span></div>
+    <div class="card wide">
+      <span class="card-label">Have I Been Pwned</span>
+      <span class="card-value small">{{ 'key set' if hibp_ready else 'not configured' }}</span>
+      <span class="card-sub">optional paid API key</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Email addresses</h2></div>
+    <form class="inline-form" hx-post="/accounts/emails" hx-swap="none">
+      <input type="email" name="address" placeholder="you@example.com" size="36">
+      <button class="ghost small" type="submit">Add</button>
+    </form>
+
+    {% if emails %}
+    <table class="grid compact" style="margin-top:10px">
+      <thead><tr><th>Address</th><th>Breaches</th><th>Last checked</th><th></th></tr></thead>
+      <tbody>
+        {% for row in emails %}
+        <tr>
+          <td>{{ row['address'] }}</td>
+          <td>
+            {% if row['breach_count'] %}<span class="pill warn">{{ row['breach_count'] }}</span>
+            {% else %}<span class="muted">0</span>{% endif %}
+          </td>
+          <td class="muted nowrap small">{{ row['last_checked'] or 'never' }}</td>
+          <td>
+            <form hx-post="/accounts/emails/delete" hx-swap="none">
+              <input type="hidden" name="address" value="{{ row['address'] }}">
+              <button class="ghost small" type="submit">Remove</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No addresses saved.</p>
+    {% endif %}
+  </section>
+
+  {% for email, rows in breaches.items() %}
+    {% if rows %}
+    <section class="panel">
+      <div class="panel-head"><h2>Breaches for {{ email }}</h2></div>
+      <table class="grid compact">
+        <thead><tr><th>Breach</th><th>Date</th><th>Accounts</th><th>Data exposed</th></tr></thead>
+        <tbody>
+          {% for breach in rows %}
+          <tr>
+            <td>{{ breach['name'] }}</td>
+            <td class="muted nowrap small">{{ breach['breach_date'] }}</td>
+            <td class="muted small">{{ breach['pwn_count'] or '-' }}</td>
+            <td class="muted small">{{ breach['data_classes']|truncate(120) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </section>
+    {% endif %}
+  {% endfor %}
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Check a password</h2>
+      <span class="muted small">Only the first 5 characters of its SHA-1 leave this machine</span>
+    </div>
+    <form class="inline-form" hx-post="/accounts/password" hx-swap="none" autocomplete="off">
+      <input type="password" name="password" placeholder="type a password" size="36"
+             autocomplete="new-password">
+      <button class="ghost small" type="submit">Check</button>
+    </form>
+    <p class="muted small">
+      The value is hashed locally, one range request is sent, and the result is shown once.
+      It is not written to the database, the log or the page source.
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Password-manager export</h2></div>
+    <form class="inline-form" hx-post="/accounts/csv" hx-encoding="multipart/form-data" hx-swap="none">
+      <input type="file" name="file" accept=".csv,text/csv" required>
+      <label class="check">
+        <input type="checkbox" name="check_pwned" value="1">
+        also check up to 50 against Pwned Passwords
+      </label>
+      <button class="ghost small" type="submit">Audit reuse</button>
+    </form>
+    <p class="muted small">
+      The file is read in memory, only counts are reported, and nothing is saved.
+      <strong>Delete the CSV afterwards</strong> - it is the most sensitive file on the machine.
+    </p>
+  </section>
+</div>
+{% endblock %}

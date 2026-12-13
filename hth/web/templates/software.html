@@ -1,0 +1,270 @@
+{% extends "base.html" %}
+{% block title %}Software &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Software</h1>
+    <p class="muted">
+      Every application registered in Windows Add/Remove Programs, with the newer version
+      <span class="mono">winget</span> reports where one exists. Green means winget reports no
+      newer version; red means an update is available; amber means the installed version could
+      not be read. Updating and uninstalling change installed software and are not reversible
+      from this app.
+    </p>
+  </div>
+  <div class="actions">
+    {% if counts['updates'] %}
+    <form hx-post="/software/update-all" hx-swap="none"
+          hx-confirm="Install the newer version of all {{ counts['updates'] }} apps with winget? This changes installed software and cannot be undone from this app.">
+      <input type="hidden" name="confirm" value="1">
+      <button class="ghost" type="submit">Update all ({{ counts['updates'] }})</button>
+    </form>
+    {% endif %}
+    <form hx-post="/jobs/software" hx-swap="none">
+      <button class="primary" type="submit">Check for updates</button>
+    </form>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ active['message'] or 'asking winget…' }}</div>
+{% endif %}
+{% if update_active and update_active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner warn">
+  {{ update_active['message'] or 'installing an update…' }} This page refreshes when you reload.
+</div>
+{% endif %}
+{% if uninstall_active and uninstall_active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner warn">
+  {{ uninstall_active['message'] or 'uninstalling an application…' }} This page refreshes when
+  you reload.
+</div>
+{% endif %}
+
+<div class="banner warn">
+  <strong>Update and uninstall are not reversible from the app.</strong> Update installs the
+  newer version with winget; uninstall removes the program and its files. Close the app first.
+  Some installers and uninstallers ask for administrator approval themselves, and the server
+  never elevates.
+</div>
+
+{% if counts['updates'] %}
+<div class="banner warn software-summary">
+  <strong>{{ counts['updates'] }} update{{ '' if counts['updates'] == 1 else 's' }} available</strong>
+  across {{ counts['installed'] }} installed app{{ '' if counts['installed'] == 1 else 's' }}.
+  {{ counts['current'] }} app{{ '' if counts['current'] == 1 else 's' }} show no newer version;
+  {% if counts['unknown'] %}{{ counts['unknown'] }} ha{{ 's' if counts['unknown'] == 1 else 've' }}
+  an unknown installed version.{% else %}none are unknown.{% endif %}
+  Nothing changes unless you press Update or Uninstall.
+</div>
+{% else %}
+<div class="banner ok">
+  <strong>No updates recorded.</strong> Press "Check for updates" to ask winget. Installed apps
+  remain listed below either way.
+</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Installed apps</span>
+    <span class="card-value">{{ counts['installed'] }}</span>
+    <span class="card-sub">registered in Add/Remove Programs</span>
+  </div>
+  <div class="card {% if counts['updates'] %}sev-medium{% endif %}">
+    <span class="card-label">Updates available</span>
+    <span class="card-value">{{ counts['updates'] }}</span>
+    <span class="card-sub">newer version reported</span>
+  </div>
+  <div class="card">
+    <span class="card-label">No update reported</span>
+    <span class="card-value">{{ counts['current'] }}</span>
+    <span class="card-sub">winget sees no newer version</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Last check</span>
+    <span class="card-value small">
+      {{ stats['last_run']['finished_at']|age if stats['last_run'] else 'never' }}
+    </span>
+    <span class="card-sub">read-only until you act</span>
+  </div>
+</section>
+
+<form class="filters" method="get" action="/software">
+  <input type="search" name="q" value="{{ query }}" placeholder="Filter by app, publisher or package ID…"
+         style="min-width:280px">
+  <label class="check">
+    <input type="checkbox" name="needs_update" value="1" {% if needs_update %}checked{% endif %}>
+    Only apps needing updates
+  </label>
+  <label class="check">
+    <input type="checkbox" name="unknown" value="1" {% if only_unknown %}checked{% endif %}>
+    Only unknown versions
+  </label>
+  <button class="ghost" type="submit">Filter</button>
+  <a class="link small" href="/software">reset</a>
+  <span class="spacer"></span>
+  <span class="muted small">{{ rows|length }} shown</span>
+</form>
+
+{% if rows %}
+<table class="grid sortable">
+  <thead>
+    <tr>
+      <th>Application</th>
+      <th>Installed</th>
+      <th>State</th>
+      <th>New version</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for row in rows %}
+    {% set status = row['status'] %}
+    <tr>
+      <td>
+        <div class="strong">{{ row['name'] }}</div>
+        <div class="muted small">
+          {% if row['publisher'] %}{{ row['publisher'] }}{% endif %}
+          {% if row['package_id'] %}
+            {% if row['publisher'] %} &middot; {% endif %}<span class="mono">{{ row['package_id'] }}</span>
+          {% endif %}
+          {% if row['origin'] == 'winget' %} &middot; winget package, not in Add/Remove Programs{% endif %}
+        </div>
+      </td>
+      <td>
+        <span class="mono {% if status == 'current' %}version-current{% elif status == 'outdated' %}version-old{% else %}version-unknown{% endif %}"
+              data-sort="{{ row['version'] or '' }}">
+          {% if row['version'] %}{{ row['version'] }}{% else %}not recorded{% endif %}
+        </span>
+        {% if row['install_date'] %}
+        <div class="muted small">installed {{ row['install_date'] }}</div>
+        {% endif %}
+      </td>
+      <td>
+        {% if status == 'outdated' %}
+        <span class="pill fail">update available</span>
+        {% elif status == 'current' %}
+        <span class="pill ok" title="winget reports no newer version; not proof that the app is patched">up to date</span>
+        {% else %}
+        <span class="pill warn">version unknown</span>
+        {% endif %}
+      </td>
+      <td data-sort="{{ row['update']['available'] if row['update'] else '' }}">
+        {% if row['update'] %}
+        <span class="version-new">{{ row['update']['available'] or 'unknown' }}</span>
+        <span class="pill new">new</span>
+        {% else %}
+        <span class="muted small">no newer version reported</span>
+        {% endif %}
+      </td>
+      <td>
+        <div class="action-cell">
+          {% if row['update'] %}
+          <form hx-post="/software/update" hx-swap="none"
+                hx-confirm="Install {{ row['update']['available'] }} over {{ row['version'] or 'the unknown version' }} with winget? This cannot be undone from the app.">
+            <input type="hidden" name="package_id" value="{{ row['package_id'] }}">
+            <button class="primary small" type="submit">Update</button>
+          </form>
+          {% endif %}
+          <form hx-post="/software/uninstall" hx-swap="none"
+                hx-confirm="Uninstall {{ row['name'] }} with winget? This removes the program and its files and cannot be undone from this app. Other apps that depend on it may stop working.">
+            <input type="hidden" name="confirm" value="1">
+            <input type="hidden" name="name" value="{{ row['name'] }}">
+            <input type="hidden" name="package_id" value="{{ row['package_id'] }}">
+            <button class="ghost small" type="submit">Uninstall</button>
+          </form>
+          {% if row['package_id'] %}
+          <button class="ghost small" type="button"
+                  data-copy="winget upgrade --id {{ row['package_id'] }}"
+                  title="Copy the winget command for this package">Copy</button>
+          {% endif %}
+        </div>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="muted small">
+  "Up to date" means winget reported no newer version, not that the app has every patch. A
+  pinned package, a portable app or a Store package may be absent or unmatched. Uninstall asks
+  winget to remove the exact registered name or package ID; it never runs an arbitrary
+  registry uninstall string.
+</p>
+{% else %}
+<p class="empty">
+  No applications match this filter. <a href="/software">Clear the filter</a> to see all
+  installed apps.
+</p>
+{% endif %}
+
+{% if updates %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent update attempts</h2>
+    <span class="muted small">newest first</span>
+  </div>
+  <table class="grid compact">
+    <thead><tr><th>When</th><th>Package</th><th>State</th><th>winget answer</th></tr></thead>
+    <tbody>
+      {% for update in updates %}
+      <tr>
+        <td class="muted nowrap small">{{ update['started_at']|age }}</td>
+        <td>
+          <div class="strong">{{ update['name'] or update['package_id'] }}</div>
+          <div class="mono small muted">{{ update['package_id'] }}</div>
+        </td>
+        <td>
+          {% if update['state'] == 'done' %}<span class="pill ok">done</span>
+          {% elif update['state'] == 'skipped' %}<span class="pill">already current</span>
+          {% elif update['state'] == 'failed' %}<span class="pill fail">failed</span>
+          {% else %}<span class="pill warn">{{ update['state'] }}</span>{% endif %}
+        </td>
+        <td class="small">
+          <details class="evidence">
+            <summary>{{ update['output'][:110] or 'no output' }}</summary>
+            <pre>{{ update['output'] }}</pre>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+
+{% if uninstalls %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent uninstall attempts</h2>
+    <span class="muted small">newest first</span>
+  </div>
+  <table class="grid compact">
+    <thead><tr><th>When</th><th>Application</th><th>State</th><th>winget answer</th></tr></thead>
+    <tbody>
+      {% for item in uninstalls %}
+      <tr>
+        <td class="muted nowrap small">{{ item['started_at']|age }}</td>
+        <td>
+          <div class="strong">{{ item['name'] }}</div>
+          {% if item['package_id'] %}<div class="mono small muted">{{ item['package_id'] }}</div>{% endif %}
+        </td>
+        <td>
+          {% if item['state'] == 'done' %}<span class="pill ok">removed</span>
+          {% elif item['state'] == 'skipped' %}<span class="pill">not found</span>
+          {% elif item['state'] == 'failed' %}<span class="pill fail">failed</span>
+          {% else %}<span class="pill warn">{{ item['state'] }}</span>{% endif %}
+        </td>
+        <td class="small">
+          <details class="evidence">
+            <summary>{{ item['output'][:110] or 'no output' }}</summary>
+            <pre>{{ item['output'] }}</pre>
+          </details>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endif %}
+{% endblock %}

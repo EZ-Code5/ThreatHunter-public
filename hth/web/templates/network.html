@@ -1,0 +1,141 @@
+{% extends "base.html" %}
+{% block title %}Network &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Home network</h1>
+    <p class="muted">
+      Devices on your own LAN: discovery, open ports, and anything new. Only private ranges
+      are ever scanned, and never more than a /24.
+    </p>
+  </div>
+</header>
+
+<div id="nw-body">
+  {% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+  <div class="banner ok">
+    {{ active['message'] or 'scanning' }} ({{ active['progress'] }}/{{ active['total'] or '?' }})
+  </div>
+  <div hx-get="/network" hx-trigger="every 3s" hx-select="#nw-body" hx-target="#nw-body" hx-swap="outerHTML"></div>
+  {% endif %}
+
+  <section class="cards tight">
+    <div class="card"><span class="card-label">Devices</span><span class="card-value">{{ stats['devices'] }}</span></div>
+    <div class="card"><span class="card-label">Trusted</span><span class="card-value">{{ stats['trusted'] }}</span></div>
+    <div class="card {% if stats['risky'] %}sev-medium{% endif %}">
+      <span class="card-label">With risky ports</span><span class="card-value">{{ stats['risky'] }}</span>
+    </div>
+    <div class="card"><span class="card-label">Known destinations</span><span class="card-value">{{ stats['endpoints'] }}</span></div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Scan the local network</h2>
+      {% if local and not target_error %}
+      <span class="pill ok">{{ local.description }}</span>
+      {% else %}
+      <span class="pill fail">{{ target_error or 'no private adapter detected' }}</span>
+      {% endif %}
+    </div>
+
+    <form class="inline-form" hx-post="/network/scan" hx-swap="none">
+      <label class="check">
+        <input type="checkbox" name="confirm" value="1" required>
+        This is my own home network and I want to scan it.
+      </label>
+      <input type="text" name="subnet" size="20"
+             placeholder="{{ local.network if local else '192.168.1.0/24' }}">
+      <button class="primary small" type="submit">Scan</button>
+    </form>
+    <p class="muted small" style="margin-top:10px">
+      Pinging 254 addresses takes a few seconds; port probes touch only devices that answer.
+      The vendor table is {{ 'installed' if vendors_ready else 'not installed' }}.
+      {% if not vendors_ready %}
+      <form hx-post="/network/vendor-data" hx-swap="none" style="display:inline">
+        <button class="ghost small" type="submit">Update vendor data</button>
+      </form>
+      {% endif %}
+    </p>
+  </section>
+
+  <section class="panel">
+    <div class="panel-head"><h2>Devices</h2><span class="muted small">Trusted devices stop raising port flags</span></div>
+    {% if devices %}
+    <table class="grid compact">
+      <thead>
+        <tr><th>IP</th><th>MAC</th><th>Type</th><th>Vendor</th><th>Name</th><th>Open ports</th>
+            <th>Flags</th><th>First seen</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for row in devices %}
+        <tr>
+          <td class="mono small">{{ row['ip'] }}</td>
+          <td class="mono small">{{ row['mac'] }}</td>
+          <td class="small">
+            {% if row['device_type'] and row['device_type'] != 'Unknown device' %}
+              <span class="pill ok">{{ row['device_type'] }}</span>
+            {% else %}
+              <span class="muted">unknown</span>
+            {% endif %}
+          </td>
+          <td class="small" {% if row['server_hint'] %}title="{{ row['server_hint'] }}"{% endif %}>
+            {{ row['vendor'] or 'unknown' }}
+          </td>
+          <td class="small">
+            {{ row['label'] or row['hostname'] or '-' }}
+            {% if row['name_source'] %}<span class="muted small">({{ row['name_source'] }})</span>{% endif %}
+          </td>
+          <td class="mono small">{{ row['ports'] }}</td>
+          <td class="small">
+            {% if row['risk'] != '[]' %}<span class="pill warn">{{ row['risk']|truncate(60) }}</span>
+            {% elif row['trusted'] %}<span class="pill ok">trusted</span>
+            {% else %}<span class="muted">-</span>{% endif %}
+          </td>
+          <td class="muted nowrap small">{{ row['first_seen'] }}</td>
+          <td class="action-cell">
+            <form hx-post="/network/devices/{{ row['id'] }}/trust" hx-swap="none" class="inline-form">
+              <input type="hidden" name="trusted" value="{{ '0' if row['trusted'] else '1' }}">
+              <input type="text" name="label" placeholder="name this device" size="14">
+              <button class="ghost small" type="submit">{{ 'Untrust' if row['trusted'] else 'Trust' }}</button>
+            </form>
+            <form hx-post="/network/devices/{{ row['id'] }}/delete" hx-swap="none"
+                  hx-confirm="Forget this device? It will be reported as new if it reappears.">
+              <button class="ghost small" type="submit">Forget</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">No devices yet. Run a scan.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel">
+    <div class="panel-head">
+      <h2>Recent outbound destinations</h2>
+      <span class="muted small">New, non-web destinations are reported at Info level</span>
+    </div>
+    {% if endpoints %}
+    <table class="grid compact">
+      <thead><tr><th>Process</th><th>Remote</th><th>Port</th><th>First seen</th><th>Last seen</th></tr></thead>
+      <tbody>
+        {% for row in endpoints %}
+        <tr>
+          <td class="small">{{ row['process_path'] }}</td>
+          <td class="mono small">{{ row['remote_ip'] }}</td>
+          <td class="mono small">{{ row['remote_port'] }}</td>
+          <td class="muted nowrap small">{{ row['first_seen'] }}</td>
+          <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty">Nothing recorded yet.</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

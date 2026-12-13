@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Reports &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Reports</h1>
+    <p class="muted">
+      A self-contained HTML snapshot of findings, posture, devices, quarantine and accounts.
+      Written locally; nothing is uploaded.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/reports" hx-swap="none">
+      <button class="primary" type="submit">Generate report</button>
+    </form>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head"><h2>Generated reports</h2></div>
+  {% if rows %}
+  <table class="grid compact">
+    <thead><tr><th>#</th><th>Created</th><th>Kind</th><th>Path</th><th></th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="muted">{{ row['id'] }}</td>
+        <td class="muted nowrap small">{{ row['created_at'] }}</td>
+        <td class="small">{{ row['kind'] }}</td>
+        <td class="mono small ellipsis" title="{{ row['path'] }}">{{ row['path'] }}</td>
+        <td><a class="link small" href="/reports/{{ row['id'] }}">open</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No reports yet.</p>
+  {% endif %}
+</section>
+{% endblock %}

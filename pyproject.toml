@@ -1,0 +1,34 @@
+[project]
+name = "home-threat-hunter"
+version = "1.23.0"
+description = "Local, defensive threat-hunting dashboard for a single Windows 11 PC."
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "network: tests that would touch the network (mocked by default)",
+    "admin: tests that only make sense when run elevated",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["hth", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = [
+    "E501",
+    # Windows environment variable names are genuinely mixed-case ("SystemRoot",
+    # "ProgramFiles(x86)") and os.environ is case-insensitive on Windows.
+    "SIM112",
+    # Explicit nested conditions read better than one long boolean chain here.
+    "SIM102",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI's documented dependency-injection pattern uses calls in defaults
+# (File(...), Form(...), which carries metadata rather than a mutable default).
+"hth/web/routes.py" = ["B008"]

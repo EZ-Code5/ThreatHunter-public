@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% block title %}World map &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>World map</h1>
+    <p class="muted">
+      Where this PC is talking right now. Destination IPs are matched on this machine against
+      the offline DB-IP country database. No address leaves the machine unless you press
+      "Check peers with OTX".
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/connections" hx-swap="none">
+      <button class="primary" type="submit">Refresh map</button>
+    </form>
+    <form hx-post="/jobs/otx_peers" hx-swap="none">
+      <button class="ghost" type="submit"
+              title="{{ 'Sends the listed peer IPs to AlienVault OTX' if otx_ready else 'Add an OTX API key in Settings first' }}">
+        Check peers with OTX
+      </button>
+    </form>
+    <form hx-post="/jobs/geo_update" hx-swap="none">
+      <button class="ghost" type="submit">Update geo database</button>
+    </form>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ active['message'] or 'reading connections…' }}</div>
+{% endif %}
+{% if otx_active and otx_active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner warn">{{ otx_active['message'] or 'asking OTX…' }}</div>
+{% endif %}
+{% if geo_active and geo_active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ geo_active['message'] or 'downloading the geo database…' }}</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Public peers</span>
+    <span class="card-value">{{ stats['peers'] }}</span>
+    <span class="card-sub">seen in the last 7 days</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Countries</span>
+    <span class="card-value">{{ stats['countries'] }}</span>
+    <span class="card-sub">located destinations</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Last refresh</span>
+    <span class="card-value small">{{ stats['last_seen']|age if stats['last_seen'] else 'never' }}</span>
+    <span class="card-sub">a snapshot, not a packet capture</span>
+  </div>
+  <div class="card {% if not geo['installed'] %}sev-medium{% endif %}">
+    <span class="card-label">Geo database</span>
+    <span class="card-value small">
+      {% if geo['installed'] %}DB-IP {{ geo['database'] }}{% else %}not installed{% endif %}
+    </span>
+    <span class="card-sub">
+      {% if geo['installed'] %}{{ '{:,}'.format(geo['ranges']) }} ranges · updated {{ geo['updated']|age }}{% else %}press "Update geo database"{% endif %}
+    </span>
+  </div>
+</section>
+
+<div class="map-layout">
+  <section class="panel map-panel">
+    <div class="panel-head">
+      <h2>Live connections</h2>
+      <span class="pill run">{{ stats['peers'] }} vectors</span>
+    </div>
+    {% set view = view %}
+    {% include "partials/world_map.html" %}
+    <div class="map-legend">
+      <span><i class="legend-dot home"></i> this PC</span>
+      <span><i class="legend-dot dest"></i> destination country (size = peers)</span>
+      <span>{{ view['unknown'] }} peer(s) without a country match</span>
+    </div>
+    {% if view['home_detail'] %}
+    <p class="muted small" style="margin:10px 0 0">
+      Approximate location: {{ view['home_detail']['city'] or 'unknown city' }},
+      {{ view['home_detail']['region'] or view['home_detail']['country'] or 'unknown region' }}
+      · refreshed {{ view['home_detail']['at']|age }}
+    </p>
+    {% endif %}
+    <p class="muted small" style="margin:6px 0 0">
+      {{ attribution }} · the "you are here" dot comes from ipinfo.io, once a month. This page
+      never uploads a destination address and never captures packets.
+    </p>
+  </section>
+
+  <div class="map-side">
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Top destinations</h2>
+      </div>
+      {% if view['top'] %}
+      {% set peak = view['top'][0]['count'] %}
+      <div class="map-country-list">
+        {% for node in view['top'] %}
+        <div class="map-country">
+          <span>{{ node['name'] }}</span>
+          <span class="count">{{ node['count'] }}</span>
+          <span class="bar"><i style="width: {{ (100 * node['count'] / peak)|round(0) }}%"></i></span>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="empty">Nothing location-resolved yet.</p>
+      {% endif %}
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Collection</h2>
+      </div>
+      <div class="stat-line"><span>GeoIP source</span><strong>DB-IP Lite</strong></div>
+      <div class="stat-line"><span>Home location</span><strong>ipinfo.io</strong></div>
+      <div class="stat-line"><span>IPs sent to OTX</span><strong>{{ otx_checked }}</strong></div>
+      <div class="stat-line"><span>Known to OTX</span><strong>{{ otx_known }}</strong></div>
+      <div class="stat-line"><span>Packets captured</span><strong>0</strong></div>
+      <p class="muted small" style="margin:10px 0 0">
+        OTX is contacted only when you press its button, and the answer is cached. Without
+        that button press, destination addresses do not leave this PC.
+      </p>
+      {% if not geo_enabled %}
+      <p class="muted small" style="margin:10px 0 0">
+        Location mapping is disabled in Settings. The map still shows nothing until it is on.
+      </p>
+      {% endif %}
+    </section>
+  </div>
+</div>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Recent peers</h2>
+    <span class="muted small">{{ rows|length }} shown</span>
+  </div>
+  {% if rows %}
+  <table class="grid sortable">
+    <thead>
+      <tr>
+        <th>Process</th><th>Destination</th><th>Domain</th><th>Country</th>
+        <th>Port</th><th>OTX</th><th>Last seen</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set otx = peer_otx.get(row['remote_ip']) %}
+      <tr>
+        <td>{{ row['process'] or 'unknown' }}</td>
+        <td class="mono small">{{ row['remote_ip'] }}</td>
+        <td class="small ellipsis" title="{{ peer_domains.get(row['remote_ip'], '') }}">
+          {{ peer_domains.get(row['remote_ip']) or '-' }}
+        </td>
+        <td>{{ row['country_name'] or 'unknown' }}</td>
+        <td class="mono small">{{ row['remote_port'] }}/{{ row['proto'] }}</td>
+        <td>
+          {% if otx %}
+            {% if otx['status'] == 'found' %}
+            <span class="pill fail" title="{{ otx['names']|join('; ') }}">
+              {{ otx['score'] }} pulse{{ '' if otx['score'] == 1 else 's' }}
+            </span>
+            {% elif otx['status'] == 'clean' %}<span class="pill ok">clean</span>
+            {% elif otx['status'] == 'rate_limited' %}<span class="pill warn">limited</span>
+            {% else %}<span class="pill" title="{{ otx['summary'] }}">error</span>{% endif %}
+          {% else %}
+          <span class="muted small">not checked</span>
+          {% endif %}
+        </td>
+        <td class="muted nowrap small">{{ row['last_seen']|age }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No public connections recorded. Press "Refresh map".</p>
+  {% endif %}
+</section>
+{% endblock %}

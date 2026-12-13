@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}Audit log &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Audit log</h1>
+    <p class="muted">Every state-changing action, with the payload needed to reverse it.</p>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head"><h2>Actions</h2></div>
+  {% if rows %}
+  <table class="grid compact">
+    <thead><tr><th>#</th><th>When</th><th>Action</th><th>Target</th><th>Undo</th></tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        <td class="muted">{{ row['id'] }}</td>
+        <td class="nowrap small">{{ row['ts'] }}</td>
+        <td>{{ row['kind'] }}{% if row['elevated'] %} <span class="pill">elevated</span>{% endif %}</td>
+        <td class="mono small ellipsis" title="{{ row['target'] }}">{{ row['target'] }}</td>
+        <td>
+          {% if row['undone_at'] %}
+            <span class="pill idle">reverted {{ row['undone_at'] }}</span>
+          {% else %}
+            <form hx-post="/actions/{{ row['id'] }}/undo" hx-swap="none">
+              <button class="ghost small" type="submit">Undo</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No actions taken yet.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Quarantine</h2>
+    <span class="muted small">Sealed with DPAPI under your Windows account</span>
+  </div>
+  {% if entries %}
+  <table class="grid compact">
+    <thead><tr><th>Original path</th><th>Size</th><th>Quarantined</th><th>State</th><th></th></tr></thead>
+    <tbody>
+      {% for row in entries %}
+      <tr>
+        <td class="mono small ellipsis" title="{{ row['original_path'] }}">{{ row['original_path'] }}</td>
+        <td class="muted small">{{ row['size'] }}</td>
+        <td class="muted nowrap small">{{ row['created_at'] }}</td>
+        <td>
+          {% if row['restored_at'] %}<span class="pill idle">restored</span>
+          {% else %}<span class="pill warn">sealed</span>{% endif %}
+        </td>
+        <td>
+          {% if not row['restored_at'] %}
+          <form hx-post="/quarantine/{{ row['id'] }}/restore" hx-swap="none">
+            <input type="hidden" name="next" value="/audit">
+            <button class="ghost small" type="submit">Restore</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Nothing in quarantine.</p>
+  {% endif %}
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Allow-list</h2>
+    <span class="muted small">Paths and hashes you marked as trusted.</span>
+  </div>
+  {% if allow %}
+  <table class="grid compact">
+    <thead><tr><th>Kind</th><th>Value</th><th>Reason</th><th>Added</th></tr></thead>
+    <tbody>
+      {% for row in allow %}
+      <tr>
+        <td class="muted">{{ row['kind'] }}</td>
+        <td class="mono small ellipsis">{{ row['value'] }}</td>
+        <td class="muted small">{{ row['reason'] }}</td>
+        <td class="muted nowrap small">{{ row['created_at'] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">Nothing allow-listed.</p>
+  {% endif %}
+</section>
+{% endblock %}

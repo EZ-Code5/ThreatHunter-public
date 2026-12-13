@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Setup &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Setup checklist</h1>
+    <p class="muted">
+      What is still missing on this PC, worked out from the database rather than a generic
+      guide. The optional steps are genuinely optional - nothing in the app depends on them.
+    </p>
+  </div>
+  <div class="actions">
+    <span class="pill {{ 'ok' if summary['complete'] else 'warn' }}">
+      {{ summary['done'] }} of {{ summary['total'] }} done
+    </span>
+  </div>
+</header>
+
+<div class="progress-row">
+  <div class="progress" style="flex:1">
+    <div class="progress-bar" style="width: {{ summary['percent'] }}%"></div>
+  </div>
+  <span class="muted small">{{ summary['percent'] }}%</span>
+</div>
+
+{% if summary['complete'] %}
+<div class="banner ok">
+  Everything on the list is done. The app now runs from the schedule and only needs you
+  when a findings queue appears.
+</div>
+{% elif not summary['core_pending'] %}
+<div class="banner ok">
+  The essentials are done. Only the optional steps are left.
+</div>
+{% endif %}
+
+<table class="grid">
+  <thead>
+    <tr><th style="width:90px">State</th><th>Step</th><th style="width:190px">Action</th></tr>
+  </thead>
+  <tbody>
+    {% for step in steps %}
+    <tr>
+      <td>
+        {% if step['done'] %}
+        <span class="pill ok">done</span>
+        {% elif step['core'] %}
+        <span class="pill fail">to do</span>
+        {% else %}
+        <span class="pill warn">optional</span>
+        {% endif %}
+      </td>
+      <td>
+        <div class="finding-title">{{ step['title'] }}</div>
+        <div class="finding-desc">{{ step['what'] }}</div>
+        <div class="muted small" style="margin-top:4px">{{ step['detail'] }}</div>
+      </td>
+      <td>
+        {% if step['action'] %}
+          {% if step['action']['method'] == 'post' %}
+          <form hx-post="{{ step['action']['url'] }}" hx-swap="none">
+            {% for name, value in step['action']['fields'].items() %}
+            <input type="hidden" name="{{ name }}" value="{{ value }}">
+            {% endfor %}
+            <button class="ghost small" type="submit">{{ step['action']['label'] }}</button>
+          </form>
+          {% else %}
+          <a class="link small" href="{{ step['action']['url'] }}">{{ step['action']['label'] }}</a>
+          {% endif %}
+        {% else %}
+        <span class="muted small">nothing to do</span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<p class="muted small" style="margin-top:14px">
+  "To do" items are the ones that decide whether the results mean anything: without an
+  audit there is nothing to review. Everything else only makes the detection stronger or
+  the schedule automatic.
+</p>
+{% endblock %}

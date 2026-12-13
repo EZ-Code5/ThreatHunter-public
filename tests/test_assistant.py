@@ -1,0 +1,95 @@
+"""Local AI assistant: loopback guard, mocked calls and cache."""
+
+from __future__ import annotations
+
+import httpx
+import pytest
+from hth.core import assistant
+
+SETTINGS = {
+    "ai_enabled": True,
+    "ai_base_url": "http://127.0.0.1:9999/v1",
+    "ai_model": "qwen4",
+    "ai_max_tokens": 200,
+}
+
+
+def client_for(calls, *, fail: bool = False) -> httpx.Client:
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if fail:
+            raise httpx.ConnectError("offline", request=request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "qwen4"}]})
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "Local test explanation."}}]},
+        )
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+def insert_finding(conn, title="Test finding") -> int:
+    conn.execute(
+        "INSERT INTO findings (dedupe_key, module, severity, title, description, evidence,"
+        " entity_ref, status, first_seen, last_seen, occurrences, guidance_key)"
+        " VALUES (?, 'test', 'low', ?, 'Description', '{}', 'x', 'new', 'now', 'now', 1, '')",
+        (f"ai:{title}", title),
+    )
+    return int(conn.execute("SELECT last_insert_rowid()").fetchone()[0])
+
+
+def test_explain_uses_mock_and_caches(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.explain_finding(conn, row, SETTINGS, client=client)
+        second = assistant.explain_finding(conn, row, SETTINGS, client=client)
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1
+
+
+def test_explain_is_disabled_by_default(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    with pytest.raises(assistant.AssistantUnavailable, match="off"):
+        assistant.explain_finding(conn, row, {})
+
+
+def test_unreachable_model_is_soft(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    client = client_for([], fail=True)
+    try:
+        with pytest.raises(assistant.AssistantUnavailable, match="reachable|answer"):
+            assistant.explain_finding(conn, row, SETTINGS, client=client)
+    finally:
+        client.close()
+
+
+def test_test_connection_lists_models(conn):
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        assert assistant.test_connection(SETTINGS, client=client) == ["qwen4"]
+    finally:
+        client.close()
+
+
+def test_group_summary_caches(conn):
+    first = insert_finding(conn, "First")
+    second = insert_finding(conn, "Second")
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        result = assistant.summarize_group(conn, [first, second], SETTINGS, client=client)
+    finally:
+        client.close()
+    assert result["text"] == "Local test explanation."
+    assert result["cached"] is False

@@ -1,0 +1,136 @@
+{% extends "base.html" %}
+{% block title %}Observed domains &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>Observed domains</h1>
+    <p class="muted">
+      What this PC resolved, taken from the local DNS cache by the threat scan. New names and
+      names already known to OTX or ThreatFox are worth a second look. This is local history,
+      not a global passive-DNS service.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/otx_domains" hx-swap="none">
+      <button class="primary" type="submit"
+              title="{{ 'Sends the listed domain names to AlienVault OTX' if otx_ready else 'Add an OTX API key in Settings first' }}">
+        Check with OTX
+      </button>
+    </form>
+    <a class="button ghost" href="/threat-scan">Run threat scan</a>
+  </div>
+</header>
+
+{% if otx_active and otx_active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner warn">{{ otx_active['message'] or 'asking OTX…' }}</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Domains seen</span>
+    <span class="card-value">{{ stats['domains'] }}</span>
+    <span class="card-sub">all history retained</span>
+  </div>
+  <div class="card {% if stats['new_24h'] %}sev-medium{% endif %}">
+    <span class="card-label">New in 24h</span>
+    <span class="card-value">{{ stats['new_24h'] }}</span>
+    <span class="card-sub">first seen on this PC</span>
+  </div>
+  <div class="card">
+    <span class="card-label">New in 7 days</span>
+    <span class="card-value">{{ stats['new_7d'] }}</span>
+    <span class="card-sub">first seen this week</span>
+  </div>
+  <div class="card">
+    <span class="card-label">OTX checked</span>
+    <span class="card-value">{{ stats['otx_checked'] }}</span>
+    <span class="card-sub">
+      {% if stats['last_scan'] %}last DNS scan {{ stats['last_scan']|age }}{% else %}no DNS scan yet{% endif %}
+    </span>
+  </div>
+</section>
+
+<form class="filters" method="get" action="/domains">
+  <input type="hidden" name="days" value="{{ days }}">
+  <input type="search" name="q" value="{{ query }}" placeholder="Filter by domain…" style="min-width:240px">
+  <button class="ghost" type="submit">Filter</button>
+  <a class="link small" href="/domains?days={{ days }}">reset</a>
+  <span class="spacer"></span>
+  {% for value, label in [(1, '24 hours'), (7, '7 days'), (30, '30 days'), (0, 'All')] %}
+  <a class="chip{% if days == value %} active{% endif %}" href="/domains?days={{ value }}{% if query %}&q={{ query|urlencode }}{% endif %}">{{ label }}</a>
+  {% endfor %}
+</form>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Resolver history</h2>
+    <span class="muted small">{{ rows|length }} shown</span>
+  </div>
+  {% if rows %}
+  <table class="grid sortable">
+    <thead>
+      <tr>
+        <th>Domain</th><th>First seen</th><th>Last seen</th>
+        <th>Resolved IPs</th><th>Feed match</th><th>OTX</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set otx = row['otx'] %}
+      <tr>
+        <td class="mono small strong">{{ row['name'] }}</td>
+        <td class="muted nowrap small">{{ row['first_seen']|age }}</td>
+        <td class="muted nowrap small">{{ row['last_seen']|age }}</td>
+        <td class="small">
+          {% for item in row['ips'][:3] %}
+          <div>
+            <span class="mono">{{ item['ip'] }}</span>
+            {% if item['country'] %}<span class="muted">· {{ item['country'] }}</span>{% endif %}
+          </div>
+          {% endfor %}
+          {% if row['ip_count'] > 3 %}
+          <div class="muted">+{{ row['ip_count'] - 3 }} more</div>
+          {% endif %}
+          {% if not row['ips'] %}<span class="muted">unresolved</span>{% endif %}
+        </td>
+        <td>
+          {% for hit in row['intel'][:2] %}
+          <span class="pill fail" title="{{ hit['context'] }} ({{ hit['confidence'] }}%)">
+            {{ hit['source'] }}
+          </span>
+          {% endfor %}
+          {% if not row['intel'] %}<span class="muted small">unknown</span>{% endif %}
+        </td>
+        <td>
+          {% if otx %}
+            {% if otx['status'] == 'found' %}
+            <span class="pill fail" title="{{ otx['names']|join('; ') }}">
+              {{ otx['score'] }} pulse{{ '' if otx['score'] == 1 else 's' }}
+            </span>
+            {% elif otx['status'] == 'clean' %}<span class="pill ok">clean</span>
+            {% elif otx['status'] == 'rate_limited' %}<span class="pill warn">limited</span>
+            {% else %}<span class="pill" title="{{ otx['summary'] }}">error</span>{% endif %}
+          {% else %}
+          <span class="muted small">not checked</span>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">
+    No DNS history for this window. The threat scan fills it from the Windows resolver cache;
+    press "Run threat scan" first. The cache only contains recently resolved names.
+  </p>
+  {% endif %}
+</section>
+
+<p class="muted small">
+  "Feed match" compares the domain (and its parent domains) with the indicators already stored
+  from OTX, ThreatFox and Feodo. "OTX" is a direct lookup you request; those domain names are
+  sent to AlienVault and the answer is cached for a day or a week. Nothing is looked up
+  automatically.
+</p>
+{% endblock %}

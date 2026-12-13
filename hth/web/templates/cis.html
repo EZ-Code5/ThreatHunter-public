@@ -1,0 +1,186 @@
+{% extends "base.html" %}
+{% block title %}CIS baseline &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>CIS Windows 11 baseline</h1>
+    <p class="muted">
+      Level 1 aligned subset: the controls that can be verified on a standalone PC without a
+      domain or management tool. Scored only on what is applicable and readable.
+    </p>
+  </div>
+  <div class="actions">
+    <form hx-post="/jobs/cis" hx-swap="none">
+      <button class="primary" type="submit">Run assessment</button>
+    </form>
+  </div>
+</header>
+
+{% if active and active['state'] in ['queued', 'running', 'cancel_requested'] %}
+<div class="banner ok">{{ active['message'] or 'assessing' }}</div>
+{% endif %}
+
+<section class="cards tight">
+  <div class="card">
+    <span class="card-label">Score</span>
+    <span class="card-value">{{ summary.score }}%</span>
+    <span class="card-sub">grade {{ summary.grade }}</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Passing</span>
+    <span class="card-value">{{ summary.passed }}</span>
+    <span class="card-sub">of {{ summary.applicable }} applicable</span>
+  </div>
+  <div class="card {% if summary.failed %}sev-medium{% endif %}">
+    <span class="card-label">Failing</span>
+    <span class="card-value">{{ summary.failed }}</span>
+    <span class="card-sub">see the fixes below</span>
+  </div>
+  <div class="card">
+    <span class="card-label">Unknown / n/a</span>
+    <span class="card-value">{{ summary.unknown }} / {{ summary.not_applicable }}</span>
+    <span class="card-sub">usually needs elevation</span>
+  </div>
+  <div class="card wide">
+    <span class="card-label">Last assessed</span>
+    <span class="card-value small">{{ summary.checked_at or 'never' }}</span>
+    <span class="card-sub">{{ summary.total }} controls in the catalogue</span>
+  </div>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Score history</h2>
+    <span class="muted small">{{ history|length }} assessment{{ '' if history|length == 1 else 's' }}</span>
+  </div>
+  {% if history %}
+  {% if history|length > 1 %}
+  <div class="cis-chart">
+    <svg viewBox="0 0 520 120" preserveAspectRatio="none" role="img"
+         aria-label="CIS score over time">
+      <path class="spark-area" d="{{ spark['area'] }}"></path>
+      <polyline class="spark-line" points="{{ spark['points'] }}"></polyline>
+      {% if spark['end'] %}
+      <circle class="spark-dot" cx="{{ spark['end']['x'] }}" cy="{{ spark['end']['y'] }}" r="3"></circle>
+      {% endif %}
+    </svg>
+    <div class="spark-scale"><span>{{ spark['min'] }}%</span><span>{{ spark['max'] }}%</span></div>
+  </div>
+  {% else %}
+  <p class="empty">One assessment recorded. The trend line appears after the next run.</p>
+  {% endif %}
+  <table class="grid compact">
+    <thead>
+      <tr><th>When</th><th>Score</th><th>Grade</th><th>Pass</th><th>Fail</th><th>Unknown</th></tr>
+    </thead>
+    <tbody>
+      {% for row in history|reverse %}
+      <tr>
+        <td class="muted nowrap small" title="{{ row['checked_at'] }}">{{ row['checked_at']|age }}</td>
+        <td class="mono strong">{{ row['score'] }}%</td>
+        <td>{{ row['grade'] }}</td>
+        <td>{{ row['passed'] }}</td>
+        <td>{{ row['failed'] }}</td>
+        <td>{{ row['unknown'] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="muted small">
+    Runs with different unknown counts are not directly comparable: unknown checks are excluded
+    from the score, and an unelevated run cannot read the audit-policy checks.
+  </p>
+  {% else %}
+  <p class="empty">No history yet. The next assessment records a point.</p>
+  {% endif %}
+</section>
+
+{% if summary.total and summary.total != controls|length %}
+<div class="banner warn">
+  The catalogue now has {{ controls|length }} checks; the last assessment covered
+  {{ summary.total }}. Run the assessment again (elevated for the audit-policy checks) to
+  include the new Windows and browser checks.
+</div>
+{% endif %}
+
+{% if summary.unknown %}
+<div class="banner warn">
+  <strong>{{ summary.unknown }} check{{ '' if summary.unknown == 1 else 's' }} are unknown</strong>
+  and excluded from the score{% if unread['detail'] %}: {{ unread['detail'] }}{% endif %}.
+  An unread check neither helps nor hurts, so this score is <em>not</em> comparable to an
+  elevated run on the same machine. Run the full audit as administrator for the real figure.
+</div>
+{% endif %}
+
+{% if not sections %}
+<section class="panel">
+  <p class="empty">No assessment yet. Press "Run assessment" (it is part of the full audit too).</p>
+</section>
+{% endif %}
+
+{% for section, rows in sections %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>{{ section }}</h2>
+    <span class="muted small">
+      {{ rows|selectattr('status', 'equalto', 'pass')|list|length }} passing,
+      {{ rows|selectattr('status', 'equalto', 'fail')|list|length }} failing
+    </span>
+  </div>
+  <table class="grid compact">
+    <thead>
+      <tr><th>Status</th><th>Control</th><th>Expected</th><th>Observed</th><th>Checked</th></tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+      {% set control = controls.get(row['control_id']) %}
+      <tr class="{% if row['status'] == 'fail' %}row-fail{% endif %}">
+        <td>
+          <span class="pill {% if row['status'] == 'pass' %}ok{% elif row['status'] == 'fail' %}fail{% else %}idle{% endif %}">
+            {{ row['status'].replace('_', ' ') }}
+          </span>
+        </td>
+        <td>
+          <div class="finding-title">{{ row['title'] }}</div>
+          <div class="muted small">
+            <code>{{ row['control_id'] }}</code>
+            {% if row['cis_ref'] %}&middot; CIS {{ row['cis_ref'] }}{% endif %}
+            &middot; {{ row['severity'] }}
+          </div>
+          {% if row['status'] in ['fail', 'unknown'] and control %}
+          <details class="guide">
+            <summary>Why it matters &amp; how to fix</summary>
+            <p>{{ control.why }}</p>
+            {% if control.how %}
+            <ol class="guide-steps">
+              {% for step in control.how %}<li>{{ step }}</li>{% endfor %}
+            </ol>
+            {% endif %}
+          </details>
+          {% endif %}
+        </td>
+        <td class="muted small">{{ row['expected'] }}</td>
+        <td class="mono small">{{ row['observed'] }}</td>
+        <td class="muted nowrap small">{{ row['checked_at'] }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endfor %}
+
+<section class="panel">
+  <div class="panel-head"><h2>About this score</h2></div>
+  <ul class="facts">
+    <li><strong>Score</strong> = passing / (passing + failing). Controls that could not be read
+      (usually admin-only) are counted as unknown and excluded, so they neither help nor hurt.</li>
+    <li><strong>Not applicable</strong> controls (for example BitLocker on a build that lacks it)
+      are excluded as well.</li>
+    <li>This is a <strong>CIS-aligned subset</strong>, not a certified CIS-CAT assessment. Controls
+      name the closest CIS reference where one exists; the catalogue covers account policy,
+      local security options, administrative templates, Defender, network exposure and audit policy.</li>
+    <li>Run the app elevated once to turn most "unknown" results into real pass/fail results.</li>
+  </ul>
+</section>
+{% endblock %}
