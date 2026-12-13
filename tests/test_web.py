@@ -550,13 +550,36 @@ def test_ai_filter_is_soft_when_ai_is_off(authed):
     assert "Local%20AI%20is%20off" in response.headers["hx-redirect"]
 
 
+def test_ask_finding_is_soft_when_ai_is_off(authed):
+    with db.session() as conn:
+        seed_run_key_finding(conn)
+        finding_id = conn.execute(
+            "SELECT id FROM findings WHERE dedupe_key = 'attack-export-1'"
+        ).fetchone()["id"]
+    response = authed.post(
+        f"/findings/{finding_id}/ask",
+        data={"question": "Is this normal?"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    assert response.status_code == 200
+    assert "Local AI unavailable" in response.text
+    assert "Traceback" not in response.text
+
+
 def test_dashboard_and_findings_show_ai_tools_only_when_enabled(authed):
+    with db.session() as conn:
+        seed_run_key_finding(conn)
+        finding_id = conn.execute(
+            "SELECT id FROM findings WHERE dedupe_key = 'attack-export-1'"
+        ).fetchone()["id"]
     assert "Today's brief" not in authed.get("/").text
     assert "Apply AI filter" not in authed.get("/findings").text
+    assert "Ask locally" not in authed.get(f"/findings/{finding_id}/panel").text
     with db.session() as conn:
         enable_local_ai(conn)
     assert "Today's brief" in authed.get("/").text
     assert "Apply AI filter" in authed.get("/findings").text
+    assert "Ask locally" in authed.get(f"/findings/{finding_id}/panel").text
 
 
 def test_software_page_highlights_new_versions(authed):

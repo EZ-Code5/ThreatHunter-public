@@ -55,6 +55,14 @@
         <span class="muted small">Qwen4 on this PC; nothing is uploaded.</span>
       </form>
     </div>
+    <div id="ai-answer-{{ row['id'] }}" class="ai-ask">
+      <form hx-post="/findings/{{ row['id'] }}/ask"
+            hx-target="#ai-answer-{{ row['id'] }}" hx-swap="innerHTML">
+        <input type="search" name="question" maxlength="300" required
+               placeholder="Ask about this evidence&hellip;">
+        <button class="ghost small" type="submit">Ask locally</button>
+      </form>
+    </div>
     {% else %}
     <p class="muted small">
       Local AI is off. Enable a loopback Qwen4 endpoint in <a href="/settings#ai">Settings</a>.

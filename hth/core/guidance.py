@@ -212,6 +212,21 @@ GUIDANCE: dict[str, Guidance] = {
             "Do not delete files in System32 by hand; uninstall the owner or update the driver.",
         ),
     ),
+    "winsock_provider": Guidance(
+        key="winsock_provider",
+        what="A Winsock provider is a DLL Windows loads into programs that use the network.",
+        why=(
+            "A provider outside the Windows directory, or one that is unsigned, can intercept "
+            "connections or persist without a service. Some VPN and security products install "
+            "legitimate providers, so check the signer and the install source."
+        ),
+        how=(
+            "Read the provider name, path and signer in the finding's evidence.",
+            "If it belongs to software you use, update or reinstall that product.",
+            "If you do not recognise it, uninstall the owner or use the vendor's LSP removal tool.",
+            "Do not delete DLLs by hand; a broken Winsock catalog can stop networking.",
+        ),
+    ),
     "lsa_protection": Guidance(
         key="lsa_protection",
         what="LSA protection (RunAsPPL) stops non-protected processes from reading the Local Security Authority.",

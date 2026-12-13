@@ -28,6 +28,7 @@ from . import (
     software_uninstall,
     software_update,
     threatscan,
+    winsock,
 )
 
 CollectorFn = Callable[[CollectorContext, dict], CollectorResult]
@@ -94,6 +95,7 @@ COLLECTORS: dict[str, CollectorFn] = {
     "defender": defender.run,
     "defender_action": defender_action.run,
     "security_baseline": security_baseline.run,
+    "winsock": winsock.run,
     "certificates": certificates.run,
     "persistence": persistence.run,
     "changewatch": changewatch.run,
@@ -123,6 +125,7 @@ COLLECTOR_LABELS: dict[str, str] = {
     "defender": "Microsoft Defender health",
     "defender_action": "Microsoft Defender action",
     "security_baseline": "Boot, driver and protocol posture",
+    "winsock": "Winsock and LSP providers",
     "certificates": "Windows certificate stores",
     "persistence": "Persistence auditor",
     "changewatch": "Change watcher",
@@ -154,6 +157,7 @@ COLLECTOR_LABELS: dict[str, str] = {
 AUDIT_SEQUENCE: tuple[str, ...] = (
     "defender",
     "security_baseline",
+    "winsock",
     "certificates",
     "cis",
     "persistence",

@@ -93,3 +93,33 @@ def test_group_summary_caches(conn):
         client.close()
     assert result["text"] == "Local test explanation."
     assert result["cached"] is False
+
+
+def test_answer_question_caches(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.answer_question(conn, row, "Is this normal?", SETTINGS, client=client)
+        second = assistant.answer_question(conn, row, "Is this normal?", SETTINGS, client=client)
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert first["cached"] is False
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1
+
+
+def test_answer_question_requires_text(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    with pytest.raises(ValueError, match="question"):
+        assistant.answer_question(conn, row, "   ", SETTINGS)
+
+
+def test_answer_question_is_disabled_by_default(conn):
+    finding_id = insert_finding(conn)
+    row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
+    with pytest.raises(assistant.AssistantUnavailable, match="off"):
+        assistant.answer_question(conn, row, "Is this normal?", {})

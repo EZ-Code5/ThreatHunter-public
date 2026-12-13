@@ -108,6 +108,11 @@ drivers**. The driver check downloads the free LOLDrivers database on request (a
 36 MB) and keeps a 2,235-hash local cache; running drivers are hashed and matched
 offline. A match is a medium finding, never a block or removal.
 
+**Winsock/LSP providers** - read-only inspection of the transport and namespace catalogs.
+A provider DLL outside the Windows directory, or one that is unsigned/invalid, is medium; a
+known third-party signer or a missing DLL is low. Microsoft and valid catalog entries are
+silent, and a clean catalog auto-resolves the finding. No provider is removed or disabled.
+
 **Persistence auditor** (`persistence`) - 600+ auto-start artefacts across 16
 locations, including **Print Monitors**, **LSA Security/Authentication/Notification
 packages** and **Chrome/Edge/Firefox native-messaging hosts**, each with its resolved path,
@@ -223,10 +228,12 @@ A new root/CA is a medium finding (MITM or corporate-proxy signal), a new truste
 low, and a removal is info. No TLS traffic is intercepted. The collector runs in the full audit
 and Refresh & scan.
 
-**Local AI (optional)** — a finding's evidence drawer has **Explain locally**, Triage groups
-have **Explain group locally**, and the dashboard has **Today's brief**, which summarises the
-last 24 hours from deterministic counts. Findings also has an **Ask in plain English** filter
-that maps a question to severity, module, status, text and a day window. It calls
+**Local AI (optional)** - a finding's evidence drawer has **Explain locally** and **Ask
+locally**, Triage groups have **Explain group locally**, and the dashboard has **Today's brief**,
+which summarises the last 24 hours from deterministic counts. Ask locally answers a question
+from that finding's evidence, guidance and up to three related finding titles. Findings also has
+an **Ask in plain English** filter that maps a question to severity, module, status, text and a
+day window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If
 Qwen4/Unsloth is off, unreachable or returns an empty answer, the page shows a friendly error

@@ -252,8 +252,9 @@
   </div>
   <p class="muted small">
     A second opinion for a finding, powered by Qwen4/Unsloth on this PC. Disabled by default.
-    The app only calls a loopback endpoint; finding data never leaves the machine. If the model
-    is off, the button shows a friendly error and every deterministic check keeps working.
+    The app only calls a loopback endpoint; finding data never leaves the machine. Unsloth
+    Studio usually exposes <span class="mono">http://127.0.0.1:8888/v1</span>. If the model is
+    off, the button shows a friendly error and every deterministic check keeps working.
   </p>
   <form hx-post="/settings/ai" hx-swap="none" class="settings-form">
     <label class="check">
@@ -262,7 +263,7 @@
     </label>
     <label>Endpoint
       <input type="url" name="ai_base_url" value="{{ settings['ai_base_url'] }}"
-             placeholder="http://127.0.0.1:55348/v1" style="min-width:340px">
+             placeholder="http://127.0.0.1:8888/v1" style="min-width:340px">
     </label>
     <label>Model
       <input type="text" name="ai_model" value="{{ settings['ai_model'] }}"

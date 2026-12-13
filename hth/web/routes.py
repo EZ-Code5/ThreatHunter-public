@@ -657,6 +657,34 @@ def explain_finding(
     )
 
 
+@router.post("/findings/{finding_id}/ask")
+def ask_finding(
+    request: Request,
+    finding_id: int,
+    question: str = Form(""),
+    refresh: str | None = Form(None),
+) -> HTMLResponse:
+    with db.session() as conn:
+        row = findings_engine.get_finding(conn, finding_id)
+        if row is None:
+            return HTMLResponse("Finding not found", status_code=404)
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.answer_question(
+                conn, row, question, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_answer.html",
+        {"row": row, "result": result, "question": question},
+    )
+
+
 @router.post("/findings/{finding_id}/status")
 def set_finding_status(finding_id: int, status: str = Form(...)) -> Response:
     try:
