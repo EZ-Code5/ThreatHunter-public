@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from ..core.findings import make_dedupe_key, utcnow
+from ..core.findings import make_dedupe_key, resolve_clean_check, utcnow
 from ..core.hashing import file_sha256
 from ..core.models import CollectorContext, CollectorResult, RawFinding
 from ..core.signatures import resolve as resolve_signatures
@@ -222,6 +222,8 @@ def _record_check(
     previous = upsert_state(ctx.conn, check, MODULE, status, detail)
     if not ok:
         findings.append(state_finding(check, MODULE, title, description, severity, detail, escalate=escalate))
+    else:
+        resolve_clean_check(ctx.conn, MODULE, check)
     drift = drift_finding(check, MODULE, previous, status, detail)
     if drift is not None:
         findings.append(drift)
@@ -325,6 +327,10 @@ def _eval_drivers(ctx: CollectorContext, findings: list[RawFinding]) -> dict[str
                 escalate=True,
             )
         )
+    if status == "ok":
+        known = [info for info in signatures.values() if info.status != "unknown"]
+        if signatures and len(known) == len(signatures):
+            resolve_clean_check(ctx.conn, MODULE, "unsigned_driver")
     return resolved
 
 
@@ -350,9 +356,13 @@ def _eval_vulnerable_drivers(
 
     matches: list[dict[str, Any]] = []
     seen: set[str] = set()
+    missing_hash = False
     for name, path in drivers.items():
         digest = file_sha256(path)
-        if not digest or digest in seen:
+        if not digest:
+            missing_hash = True
+            continue
+        if digest in seen:
             continue
         info = hashes.get(digest)
         if not isinstance(info, dict):
@@ -406,6 +416,9 @@ def _eval_vulnerable_drivers(
                 },
             )
         )
+    else:
+        if not missing_hash:
+            resolve_clean_check(ctx.conn, MODULE, "vulnerable_driver")
     return True
 
 

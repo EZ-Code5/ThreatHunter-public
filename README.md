@@ -332,7 +332,9 @@ happens at render time.
 **Findings** - searchable (title, description, evidence), filterable by severity,
 module, status and a seen-within window (24 h, 7, 30 or 90 days), tagged with MITRE ATT&CK
 techniques where the mapping is certain, and each one carries a *what it is / why / how to fix*
-block. The current view exports to CSV or JSON from the same page.
+block. A state check that comes back clean resolves its own finding; it reopens if the problem
+returns, and a user's triage decision is never reopened. The current view exports to CSV or JSON
+from the same page.
 
 **Scan detail** — each scan run has its own page: what it inspected, what it skipped,
 what was unavailable (for example an empty DNS cache), which findings it raised, and

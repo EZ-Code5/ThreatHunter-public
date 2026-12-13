@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from ..core.findings import resolve_clean_check
 from ..core.models import CollectorContext, CollectorResult, RawFinding
 from .common import drift_finding, state_finding, upsert_state
 
@@ -154,6 +155,8 @@ def _check_flag(
         findings.append(
             state_finding(check, MODULE, title, description, severity, {"value": flag}, escalate=escalate)
         )
+    else:
+        resolve_clean_check(ctx.conn, MODULE, check)
     drift = drift_finding(check, MODULE, previous, status, {"value": flag})
     if drift is not None:
         findings.append(drift)
@@ -264,6 +267,8 @@ def _evaluate_status(ctx: CollectorContext, status: dict[str, Any], findings: li
                     {"age_days": age, "version": status.get("AntivirusSignatureVersion")},
                 )
             )
+        else:
+            resolve_clean_check(ctx.conn, MODULE, "defender_signature_age")
         drift = drift_finding("defender_signature_age", MODULE, previous, check_status, {"age_days": age})
         if drift is not None:
             findings.append(drift)
@@ -341,14 +346,8 @@ def _evaluate_preferences(
         if drift is not None:
             findings.append(drift)
         if total == 0:
-            # The exclusion finding (and any drift finding) is no longer true.
-            # Resolve it automatically instead of leaving a permanent false alarm.
-            ctx.conn.execute(
-                "UPDATE findings SET status = 'resolved'"
-                " WHERE module = ? AND entity_ref = ?"
-                " AND status NOT IN ('resolved', 'false_positive')",
-                (MODULE, "defender_exclusions"),
-            )
+            # The exclusion finding is no longer true; drift rows stay as history.
+            resolve_clean_check(ctx.conn, MODULE, "defender_exclusions")
 
     _check_flag(
         ctx,
@@ -395,6 +394,8 @@ def _evaluate_preferences(
                     {"value": pua},
                 )
             )
+        else:
+            resolve_clean_check(ctx.conn, MODULE, "defender_pua")
         drift = drift_finding("defender_pua", MODULE, previous, status, {"value": pua})
         if drift is not None:
             findings.append(drift)

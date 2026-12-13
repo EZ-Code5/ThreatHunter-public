@@ -8,6 +8,7 @@ from hth.core.findings import (
     ingest,
     list_findings,
     make_dedupe_key,
+    resolve_clean_check,
     set_status,
     severity_counts,
 )
@@ -110,6 +111,44 @@ def test_list_findings_days_window(conn):
     assert [row["dedupe_key"] for row in rows] == ["recent"]
     with pytest.raises(ValueError, match="between 1 and 365"):
         list_findings(conn, days=999)
+
+
+def test_auto_resolved_state_reopens_on_recurrence(conn):
+    state = finding(
+        dedupe_key=make_dedupe_key("security_baseline", "llmnr_disabled", "state"),
+        module="security_baseline",
+        entity_ref="llmnr_disabled",
+        guidance_key="llmnr_disabled",
+    )
+    ingest(conn, [state])
+    assert resolve_clean_check(conn, "security_baseline", "llmnr_disabled") == 1
+    row = conn.execute("SELECT status, auto_resolved FROM findings WHERE dedupe_key = ?", (state.dedupe_key,)).fetchone()
+    assert (row["status"], row["auto_resolved"]) == ("resolved", 1)
+    ingest(conn, [state])
+    row = conn.execute("SELECT status, auto_resolved FROM findings WHERE dedupe_key = ?", (state.dedupe_key,)).fetchone()
+    assert (row["status"], row["auto_resolved"]) == ("new", 0)
+
+
+def test_auto_resolve_leaves_user_decisions_and_drift_alone(conn):
+    state = finding(
+        dedupe_key="state-key",
+        module="security_baseline",
+        entity_ref="llmnr_disabled",
+    )
+    drift = finding(
+        dedupe_key="drift-key",
+        module="security_baseline",
+        entity_ref="llmnr_disabled",
+    )
+    ingest(conn, [state, drift])
+    state_id = conn.execute("SELECT id FROM findings WHERE dedupe_key = 'state-key'").fetchone()[0]
+    set_status(conn, state_id, "false_positive")
+    assert resolve_clean_check(conn, "security_baseline", "llmnr_disabled") == 0
+    rows = {
+        row["dedupe_key"]: row["status"]
+        for row in conn.execute("SELECT dedupe_key, status FROM findings")
+    }
+    assert rows == {"state-key": "false_positive", "drift-key": "new"}
 
 
 def test_severity_helpers():

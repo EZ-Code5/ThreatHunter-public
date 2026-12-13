@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from hth import config
 from hth.collectors import defender
+from hth.collectors.common import state_finding
+from hth.core.findings import ingest, make_dedupe_key
 from hth.core.models import CollectorContext
 
 
@@ -48,10 +50,12 @@ def test_real_exclusions_are_kept():
 
 
 def test_empty_exclusions_resolve_the_old_finding(conn):
+    key = make_dedupe_key("defender", "defender_exclusions", "state")
     conn.execute(
         "INSERT INTO findings (dedupe_key, module, severity, title, entity_ref, status,"
-        " first_seen, last_seen) VALUES ('defender:test', 'defender', 'medium',"
-        " 'Defender has 4 exclusion(s) configured', 'defender_exclusions', 'new', 'now', 'now')"
+        " first_seen, last_seen) VALUES (?, 'defender', 'medium',"
+        " 'Defender has 4 exclusion(s) configured', 'defender_exclusions', 'new', 'now', 'now')",
+        (key,),
     )
     findings = []
     defender._evaluate_preferences(
@@ -65,13 +69,46 @@ def test_empty_exclusions_resolve_the_old_finding(conn):
         findings,
     )
     assert findings == []
-    row = conn.execute("SELECT status FROM findings WHERE dedupe_key = 'defender:test'").fetchone()
+    row = conn.execute("SELECT status FROM findings WHERE dedupe_key = ?", (key,)).fetchone()
     assert row["status"] == "resolved"
     state = conn.execute(
         "SELECT status, detail FROM security_state WHERE check_name = 'defender_exclusions'"
     ).fetchone()
     assert state["status"] == "ok"
     assert '"count": 0' in state["detail"]
+
+
+def test_healthy_flag_auto_resolves(conn):
+    ingest(
+        conn,
+        [
+            state_finding(
+                "defender_realtime",
+                "defender",
+                "Real-time protection is disabled",
+                "description",
+                "high",
+                {"value": False},
+                escalate=True,
+            )
+        ],
+    )
+    findings = []
+    defender._check_flag(
+        ctx_for(conn),
+        findings,
+        check="defender_realtime",
+        title="Real-time protection is disabled",
+        value=True,
+        description="description",
+        severity="high",
+        escalate=True,
+    )
+    assert findings == []
+    row = conn.execute(
+        "SELECT status, auto_resolved FROM findings WHERE entity_ref = 'defender_realtime'"
+    ).fetchone()
+    assert (row["status"], row["auto_resolved"]) == ("resolved", 1)
 
 
 def test_real_exclusion_still_raises(conn):

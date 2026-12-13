@@ -95,7 +95,9 @@ def ingest(
                 "UPDATE findings SET last_seen = ?, occurrences = occurrences + 1, severity = ?,"
                 " title = ?, description = ?, evidence = ?,"
                 " guidance_key = COALESCE(?, guidance_key),"
-                " scan_id = COALESCE(?, scan_id) WHERE id = ?",
+                " scan_id = COALESCE(?, scan_id),"
+                " status = CASE WHEN auto_resolved = 1 THEN 'new' ELSE status END,"
+                " auto_resolved = 0 WHERE id = ?",
                 (
                     timestamp,
                     effective,
@@ -173,7 +175,10 @@ def set_status(conn: sqlite3.Connection, finding_id: int, new_status: str) -> bo
     """Update a finding's triage status; validates the value."""
     if new_status not in {"new", "acknowledged", "false_positive", "resolved"}:
         raise ValueError(f"invalid status: {new_status}")
-    cur = conn.execute("UPDATE findings SET status = ? WHERE id = ?", (new_status, finding_id))
+    cur = conn.execute(
+        "UPDATE findings SET status = ?, auto_resolved = 0 WHERE id = ?",
+        (new_status, finding_id),
+    )
     return cur.rowcount > 0
 
 
@@ -186,8 +191,25 @@ def set_status_many(conn: sqlite3.Connection, ids: list[int], new_status: str) -
         return 0
     placeholders = ",".join("?" * len(wanted))
     cur = conn.execute(
-        f"UPDATE findings SET status = ? WHERE id IN ({placeholders})",  # noqa: S608
+        f"UPDATE findings SET status = ?, auto_resolved = 0 WHERE id IN ({placeholders})",  # noqa: S608
         [new_status, *wanted],
+    )
+    return int(cur.rowcount or 0)
+
+
+def resolve_clean_check(conn: sqlite3.Connection, module: str, check: str) -> int:
+    """Auto-close the state finding for a check that a complete scan found clean.
+
+    Only the ``state`` finding is touched; drift-history rows with the same
+    entity are kept. ``false_positive`` and user-resolved rows are left alone.
+    The ``auto_resolved`` flag lets ingest() reopen this exact row if the state
+    problem comes back, without reopening a user's decision.
+    """
+    key = make_dedupe_key(module, check, "state")
+    cur = conn.execute(
+        "UPDATE findings SET status = 'resolved', auto_resolved = 1"
+        " WHERE dedupe_key = ? AND status IN ('new', 'acknowledged')",
+        (key,),
     )
     return int(cur.rowcount or 0)
 
