@@ -17,7 +17,7 @@ import hashlib
 import json
 import sqlite3
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from .models import SEVERITY_ORDER, RawFinding, severity_rank
@@ -118,6 +118,7 @@ def list_findings(
     module: str | None = None,
     status: str | None = None,
     query: str | None = None,
+    days: int | None = None,
     limit: int = 200,
 ) -> list[sqlite3.Row]:
     """Newest-first findings with optional filters and a free-text search."""
@@ -132,6 +133,16 @@ def list_findings(
     if status:
         clauses.append("status = ?")
         params.append(status)
+    if days is not None:
+        try:
+            window = int(days)
+        except (TypeError, ValueError) as exc:
+            raise ValueError("days must be a whole number between 1 and 365") from exc
+        if not 1 <= window <= 365:
+            raise ValueError("days must be between 1 and 365")
+        cutoff = (datetime.now(UTC) - timedelta(days=window)).isoformat(timespec="seconds")
+        clauses.append("last_seen >= ?")
+        params.append(cutoff)
     if query:
         like = f"%{query.strip()}%"
         clauses.append(

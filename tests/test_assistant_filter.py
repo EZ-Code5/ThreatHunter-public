@@ -29,7 +29,10 @@ def client_returning(content: str, calls: list | None = None) -> httpx.Client:
 
 
 def test_parse_filter_maps_valid_json():
-    content = '{"severity": "medium", "status": "new", "module": "browsers", "q": "trafficlight"}'
+    content = (
+        '{"severity": "medium", "status": "new", "module": "browsers",'
+        ' "q": "trafficlight", "days": 7}'
+    )
     client = client_returning(content)
     try:
         result = assistant.parse_filter("trafficlight browsers", SETTINGS, ["Browsers", "Defender"], client=client)
@@ -39,12 +42,22 @@ def test_parse_filter_maps_valid_json():
     assert result["status"] == "new"
     assert result["module"] == "Browsers"
     assert result["q"] == "trafficlight"
+    assert result["days"] == 7
+
+
+def test_parse_filter_accepts_string_days():
+    client = client_returning('{"days": "30"}')
+    try:
+        result = assistant.parse_filter("last month", SETTINGS, ["Browsers"], client=client)
+    finally:
+        client.close()
+    assert result["days"] == 30
 
 
 def test_parse_filter_drops_unknown_values():
     content = (
         '{"severity": "critical", "status": "open", "module": "nope",'
-        ' "q": "  too   many   spaces  "}'
+        ' "q": "  too   many   spaces  ", "days": 999}'
     )
     client = client_returning(content)
     try:
@@ -54,6 +67,7 @@ def test_parse_filter_drops_unknown_values():
     assert "severity" not in result
     assert "status" not in result
     assert "module" not in result
+    assert "days" not in result
     assert result["q"] == "too many spaces"
 
 

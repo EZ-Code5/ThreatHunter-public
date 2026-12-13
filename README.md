@@ -226,7 +226,7 @@ and Refresh & scan.
 **Local AI (optional)** — a finding's evidence drawer has **Explain locally**, Triage groups
 have **Explain group locally**, and the dashboard has **Today's brief**, which summarises the
 last 24 hours from deterministic counts. Findings also has an **Ask in plain English** filter
-that maps a question to severity, module, status and text (date ranges are ignored). It calls
+that maps a question to severity, module, status, text and a day window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If
 Qwen4/Unsloth is off, unreachable or returns an empty answer, the page shows a friendly error
@@ -329,10 +329,10 @@ by a commercial SOC template without copying its code.
 `12:34pm`, `yesterday 9:05am`, `1 Dec, 9:05am`. Data is stored in UTC; the conversion
 happens at render time.
 
-**Findings** — searchable (title, description, evidence), filterable by severity,
-module and status, tagged with MITRE ATT&CK techniques where the mapping is certain,
-and each one carries a *what it is / why / how to fix* block. The current view exports
-to CSV or JSON from the same page.
+**Findings** - searchable (title, description, evidence), filterable by severity,
+module, status and a seen-within window (24 h, 7, 30 or 90 days), tagged with MITRE ATT&CK
+techniques where the mapping is certain, and each one carries a *what it is / why / how to fix*
+block. The current view exports to CSV or JSON from the same page.
 
 **Scan detail** — each scan run has its own page: what it inspected, what it skipped,
 what was unavailable (for example an empty DNS cache), which findings it raised, and

@@ -428,12 +428,22 @@ def findings_page(
     module: str | None = None,
     status: str | None = None,
     q: str | None = None,
+    days: int | None = None,
 ) -> HTMLResponse:
     with db.session() as conn:
         limit = int(config.get_setting(conn, "rows_per_page", 100))
-        rows = findings_engine.list_findings(
-            conn, severity=severity, module=module, status=status, query=q, limit=limit
-        )
+        try:
+            rows = findings_engine.list_findings(
+                conn,
+                severity=severity,
+                module=module,
+                status=status,
+                query=q,
+                days=days,
+                limit=limit,
+            )
+        except ValueError as exc:
+            return _redirect("/findings", error=str(exc))
         modules = [row["module"] for row in conn.execute("SELECT DISTINCT module FROM findings")]
         counts = findings_engine.severity_counts(conn)
         settings = config.all_settings(conn)
@@ -447,6 +457,7 @@ def findings_page(
         module=module or "",
         status=status or "",
         query=q or "",
+        days=days or "",
         modules=sorted(modules),
         ai_ready=assistant.configured(settings),
         evidence_paths=_evidence_paths(rows),
@@ -481,6 +492,7 @@ def export_findings(
     module: str | None = None,
     status: str | None = None,
     q: str | None = None,
+    days: int | None = None,
     format: str = "csv",
 ) -> Response:
     """CSV or JSON export of the findings currently in view."""
@@ -488,9 +500,18 @@ def export_findings(
     import io
 
     with db.session() as conn:
-        rows = findings_engine.list_findings(
-            conn, severity=severity, module=module, status=status, query=q, limit=100_000
-        )
+        try:
+            rows = findings_engine.list_findings(
+                conn,
+                severity=severity,
+                module=module,
+                status=status,
+                query=q,
+                days=days,
+                limit=100_000,
+            )
+        except ValueError as exc:
+            return Response(str(exc), status_code=400)
 
     records = []
     for row in rows:

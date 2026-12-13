@@ -34,6 +34,14 @@
       {% endfor %}
     </select>
   </label>
+  <label>Seen
+    <select name="days">
+      <option value="">any time</option>
+      {% for window, label in [(1, 'last 24 h'), (7, 'last 7 days'), (30, 'last 30 days'), (90, 'last 90 days')] %}
+      <option value="{{ window }}"{% if days|string == window|string %} selected{% endif %}>{{ label }}</option>
+      {% endfor %}
+    </select>
+  </label>
   <label>Search
     <input type="search" name="q" value="{{ query }}" size="20"
            placeholder="connectwise, llmnr, hash&hellip;">
@@ -41,8 +49,8 @@
   <button type="submit" class="ghost">Filter</button>
   <a class="link" href="/findings">reset</a>
   <span class="spacer"></span>
-  <a class="link small" href="/findings/export?format=csv&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}">export CSV</a>
-  <a class="link small" href="/findings/export?format=json&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}">export JSON</a>
+  <a class="link small" href="/findings/export?format=csv&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}&days={{ days }}">export CSV</a>
+  <a class="link small" href="/findings/export?format=json&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}&days={{ days }}">export JSON</a>
   <span class="muted small">{{ rows|length }} shown</span>
 </form>
 
@@ -54,7 +62,7 @@
   </label>
   <button class="ghost" type="submit">Apply AI filter</button>
   <span class="muted small">
-    Maps to severity, module, status and text; date ranges are ignored.
+    Maps to severity, module, status, text and a day window.
   </span>
 </form>
 {% endif %}

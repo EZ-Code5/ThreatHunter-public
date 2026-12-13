@@ -148,6 +148,47 @@ def test_findings_page_explains_llmnr(authed):
     assert "Turn off multicast name resolution" in body
 
 
+def test_findings_days_filter_applies_to_page_and_export(authed):
+    with db.session() as conn:
+        ingest(
+            conn,
+            [
+                RawFinding(
+                    module="defender",
+                    title="Recent finding",
+                    dedupe_key="days-recent",
+                    severity="low",
+                    evidence={},
+                ),
+                RawFinding(
+                    module="defender",
+                    title="Old finding",
+                    dedupe_key="days-old",
+                    severity="low",
+                    evidence={},
+                ),
+            ],
+        )
+        conn.execute(
+            "UPDATE findings SET last_seen = '2020-01-01T00:00:00+00:00'"
+            " WHERE dedupe_key = 'days-old'"
+        )
+    body = authed.get("/findings?days=7").text
+    assert "Recent finding" in body
+    assert "Old finding" not in body
+    export = authed.get("/findings/export?format=csv&days=7").text
+    assert "Recent finding" in export
+    assert "Old finding" not in export
+    assert 'name="days"' in authed.get("/findings").text
+
+
+def test_findings_rejects_an_out_of_range_day_window(authed):
+    response = authed.get("/findings?days=999")
+    assert response.status_code == 204
+    assert "error=" in response.headers["hx-redirect"]
+    assert authed.get("/findings/export?days=999").status_code == 400
+
+
 def test_guidance_is_found_for_old_findings_without_a_key(authed):
     """Rows created before the guidance column must still explain themselves."""
     with db.session() as conn:

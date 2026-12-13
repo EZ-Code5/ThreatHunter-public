@@ -94,6 +94,24 @@ def test_list_findings_filters(conn):
     assert len(list_findings(conn)) == 2
 
 
+def test_list_findings_days_window(conn):
+    ingest(
+        conn,
+        [
+            finding(dedupe_key="recent", module="defender"),
+            finding(dedupe_key="old", module="persistence"),
+        ],
+    )
+    conn.execute(
+        "UPDATE findings SET last_seen = '2020-01-01T00:00:00+00:00'"
+        " WHERE dedupe_key = 'old'"
+    )
+    rows = list_findings(conn, days=7)
+    assert [row["dedupe_key"] for row in rows] == ["recent"]
+    with pytest.raises(ValueError, match="between 1 and 365"):
+        list_findings(conn, days=999)
+
+
 def test_severity_helpers():
     assert severity_rank("high") > severity_rank("info")
     assert max_severity("low", "high", "info") == "high"
