@@ -230,12 +230,13 @@ low, and a removal is info. No TLS traffic is intercepted. The collector runs in
 and Refresh & scan.
 
 **Local AI (optional)** - a finding's evidence drawer has **Explain locally** and **Ask
-locally**, plus **Benign vs malicious** and **What to check next** quick prompts. Ask locally
-answers from that finding's evidence, guidance and up to five related open findings selected by
-local TF-IDF (no embeddings or network). Triage groups have **Explain group locally**, and the
-dashboard has **Today's brief**, which summarises the last 24 hours from deterministic counts.
-Findings also has an **Ask in plain English** filter that maps a question to severity, module,
-status, text and a day window. It calls
+locally**, plus **Benign vs malicious**, **What to check next** and **Explain matched YARA rule**
+where a threat-scan finding has a rule. Ask locally answers from that finding's evidence, guidance
+and up to five related open findings selected by local TF-IDF (no embeddings or network). Triage
+groups have **Explain group locally** and **Ask group locally**, and the dashboard has **Today's
+brief** plus **What changed since yesterday?** from the deterministic digest. Findings also has an
+**Ask in plain English** filter that maps a question to severity, module, status, text and a day
+window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If
 Qwen4/Unsloth is off, unreachable or returns an empty answer, the page shows a friendly error

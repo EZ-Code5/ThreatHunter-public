@@ -80,6 +80,16 @@
           <button class="ghost small" type="submit">Explain group locally</button>
         </form>
       </div>
+      <div id="ai-group-answer-{{ group['id_text']|replace(',', '-') }}" class="ai-group-slot">
+        <form hx-post="/triage/ask"
+              hx-target="#ai-group-answer-{{ group['id_text']|replace(',', '-') }}"
+              hx-swap="innerHTML">
+          <input type="hidden" name="ids" value="{{ group['id_text'] }}">
+          <input type="search" name="question" maxlength="300" required
+                 placeholder="Ask about this group&hellip;">
+          <button class="ghost small" type="submit">Ask group locally</button>
+        </form>
+      </div>
       {% endif %}
       <div class="muted small">
         first seen {{ group['first_seen']|age }} &middot; last {{ group['last_seen']|age }}

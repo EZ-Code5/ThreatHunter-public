@@ -1,0 +1,20 @@
+{% if result.ok %}
+<div class="ai-box">
+  <div class="ai-meta">
+    <span class="pill ok">local AI</span>
+    <span class="mono small muted">{{ result.model }}</span>
+    {% if result.cached %}<span class="pill idle">cached</span>{% endif %}
+  </div>
+  <p class="ai-text">{{ result.text }}</p>
+  <form hx-post="/ai/changes" hx-target="#ai-changes-body" hx-swap="innerHTML">
+    <input type="hidden" name="refresh" value="1">
+    <button class="ghost small" type="submit">Regenerate</button>
+  </form>
+  <p class="muted small">Built from the deterministic 24-hour digest; a suggestion, not a verdict.</p>
+</div>
+{% else %}
+<div class="banner warn">
+  <strong>Local AI unavailable.</strong> {{ result.error }}
+  <a href="/settings#ai">Open Settings</a>
+</div>
+{% endif %}

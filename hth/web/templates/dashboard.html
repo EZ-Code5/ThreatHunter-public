@@ -252,6 +252,12 @@
       <span class="muted small">Built from this dashboard's deterministic counts; nothing is uploaded.</span>
     </form>
   </div>
+  <div id="ai-changes-body" style="margin-top:8px">
+    <form hx-post="/ai/changes" hx-target="#ai-changes-body" hx-swap="innerHTML">
+      <button class="ghost small" type="submit">What changed since yesterday?</button>
+      <span class="muted small">Uses the existing 24-hour digest.</span>
+    </form>
+  </div>
 </section>
 {% endif %}
 

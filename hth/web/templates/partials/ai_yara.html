@@ -1,0 +1,24 @@
+{% if result.ok %}
+<div class="ai-box">
+  <div class="ai-meta">
+    <span class="pill ok">local AI</span>
+    <span class="mono small muted">{{ result.model }}</span>
+    {% if result.cached %}<span class="pill idle">cached</span>{% endif %}
+  </div>
+  {% if rules %}
+  <p class="muted small mono">Rule{{ '' if rules|length == 1 else 's' }}: {{ rules|join(', ') }}</p>
+  {% endif %}
+  <p class="ai-text">{{ result.text }}</p>
+  <form hx-post="/findings/{{ row['id'] }}/explain-yara"
+        hx-target="#ai-yara-{{ row['id'] }}" hx-swap="innerHTML">
+    <input type="hidden" name="refresh" value="1">
+    <button class="ghost small" type="submit">Regenerate</button>
+  </form>
+  <p class="muted small">A YARA match is a lead, not proof; verify the file and source.</p>
+</div>
+{% else %}
+<div class="banner warn">
+  <strong>Local AI unavailable.</strong> {{ result.error }}
+  <a href="/settings#ai">Open Settings</a>
+</div>
+{% endif %}

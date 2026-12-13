@@ -77,6 +77,15 @@
         </form>
       </div>
     </div>
+    {% if yara_rules %}
+    <div id="ai-yara-{{ row['id'] }}" class="ai-ask">
+      <form hx-post="/findings/{{ row['id'] }}/explain-yara"
+            hx-target="#ai-yara-{{ row['id'] }}" hx-swap="innerHTML">
+        <button class="ghost small" type="submit">Explain matched YARA rule</button>
+        <span class="muted small">{{ yara_rules|join(', ') }}</span>
+      </form>
+    </div>
+    {% endif %}
     {% else %}
     <p class="muted small">
       Local AI is off. Enable a loopback Qwen4 endpoint in <a href="/settings#ai">Settings</a>.

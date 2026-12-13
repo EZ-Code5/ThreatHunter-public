@@ -578,11 +578,60 @@ def test_dashboard_and_findings_show_ai_tools_only_when_enabled(authed):
     with db.session() as conn:
         enable_local_ai(conn)
     assert "Today's brief" in authed.get("/").text
+    assert "What changed since yesterday" in authed.get("/").text
     assert "Apply AI filter" in authed.get("/findings").text
-    assert "Ask locally" in authed.get(f"/findings/{finding_id}/panel").text
+    assert "Ask group locally" in authed.get("/triage").text
     panel = authed.get(f"/findings/{finding_id}/panel").text
+    assert "Ask locally" in panel
     assert "Benign vs malicious" in panel
     assert "What to check next" in panel
+
+
+def test_new_ai_actions_are_soft_when_ai_is_off(authed):
+    with db.session() as conn:
+        conn.execute(
+            "INSERT INTO findings (dedupe_key, module, severity, title, description,"
+            " evidence, entity_ref, status, first_seen, last_seen, occurrences)"
+            " VALUES ('ai-yara-soft', 'threatscan', 'low', 'YARA match', 'd', ?, 'x',"
+            " 'new', 'now', 'now', 1)",
+            ('{"rules": ["HTH_Soft_Rule"], "path": "C:\\\\x\\\\sample.exe"}',),
+        )
+        finding_id = conn.execute(
+            "SELECT id FROM findings WHERE dedupe_key = 'ai-yara-soft'"
+        ).fetchone()["id"]
+    changes = authed.post("/ai/changes", headers={"x-hth-csrf": CSRF})
+    assert changes.status_code == 200
+    assert "Local AI unavailable" in changes.text
+    group = authed.post(
+        "/triage/ask",
+        data={"ids": str(finding_id), "question": "Is this normal?"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    assert group.status_code == 200
+    assert "Local AI unavailable" in group.text
+    yara = authed.post(
+        f"/findings/{finding_id}/explain-yara", headers={"x-hth-csrf": CSRF}
+    )
+    assert yara.status_code == 200
+    assert "Local AI unavailable" in yara.text
+
+
+def test_yara_explain_button_appears_for_a_rule_match(authed):
+    with db.session() as conn:
+        conn.execute(
+            "INSERT INTO findings (dedupe_key, module, severity, title, description,"
+            " evidence, entity_ref, status, first_seen, last_seen, occurrences)"
+            " VALUES ('ai-yara-button', 'threatscan', 'low', 'YARA match', 'd', ?, 'x',"
+            " 'new', 'now', 'now', 1)",
+            ('{"rules": ["HTH_Button_Rule"], "path": "C:\\\\x\\\\sample.exe"}',),
+        )
+        finding_id = conn.execute(
+            "SELECT id FROM findings WHERE dedupe_key = 'ai-yara-button'"
+        ).fetchone()["id"]
+        enable_local_ai(conn)
+    panel = authed.get(f"/findings/{finding_id}/panel").text
+    assert "Explain matched YARA rule" in panel
+    assert "HTH_Button_Rule" in panel
 
 
 def test_software_page_highlights_new_versions(authed):

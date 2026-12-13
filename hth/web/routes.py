@@ -628,6 +628,7 @@ def finding_panel(request: Request, finding_id: int) -> HTMLResponse:
             "techniques": techniques,
             "evidence_path": evidence_path,
             "ai_ready": assistant.configured(settings),
+            "yara_rules": assistant.yara_rule_names(evidence),
         },
     )
 
@@ -654,6 +655,86 @@ def explain_finding(
         request,
         "partials/ai_summary.html",
         {"row": row, "result": result, "kind": "finding"},
+    )
+
+
+@router.post("/ai/changes")
+def ai_changes(request: Request, refresh: str | None = Form(None)) -> HTMLResponse:
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.changed_since_yesterday(
+                conn, settings, force=refresh == "1"
+            )
+        except assistant.AssistantUnavailable as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request, "partials/ai_changes.html", {"result": result}
+    )
+
+
+@router.post("/triage/ask")
+def ask_triage_group(
+    request: Request,
+    ids: str = Form(""),
+    question: str = Form(""),
+    refresh: str | None = Form(None),
+) -> HTMLResponse:
+    parsed = [int(part) for part in ids.split(",") if part.strip().isdigit()]
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.answer_group_question(
+                conn, parsed, question, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_group_answer.html",
+        {
+            "result": result,
+            "ids": ids,
+            "question": question,
+            "group_key": ids.replace(",", "-"),
+        },
+    )
+
+
+@router.post("/findings/{finding_id}/explain-yara")
+def explain_yara(
+    request: Request, finding_id: int, refresh: str | None = Form(None)
+) -> HTMLResponse:
+    with db.session() as conn:
+        row = findings_engine.get_finding(conn, finding_id)
+        if row is None:
+            return HTMLResponse("Finding not found", status_code=404)
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.explain_yara_rule(
+                conn, row, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_yara.html",
+        {
+            "row": row,
+            "result": result,
+            "rules": assistant.yara_rule_names(
+                _evidence_object(row)
+            ),
+        },
     )
 
 
