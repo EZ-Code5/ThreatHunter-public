@@ -234,7 +234,9 @@ and Refresh & scan.
 locally**, plus **Benign vs malicious**, **What to check next** and **Explain matched YARA rule**
 where a threat-scan finding has a rule. Each Findings row, event-log finding, YARA rule, domain,
 software package and certificate also has a small **AI** action that opens the same drawer, with a
-spinner while the request is in flight. Ask locally answers from that finding's
+spinner while the request is in flight. Domain, certificate and software drawers add quick prompts
+such as **What do we know?**, **Who issued it?** and **Version and update**. Ask locally answers
+from that finding's
 evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
 or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
 dashboard has **Today's brief** plus **What changed since yesterday?** from the deterministic

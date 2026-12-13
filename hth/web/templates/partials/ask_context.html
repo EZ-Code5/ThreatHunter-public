@@ -14,6 +14,54 @@
            placeholder="Ask about this {{ kind }}&hellip;" style="min-width:320px">
     <button class="ghost small" type="submit">Ask locally</button>
   </form>
+  <div class="ai-quick">
+    {% if kind == 'domain' %}
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="What do the local DNS records show for this domain, and what should I verify next?">
+      <button class="ghost small" type="submit">What do we know?</button>
+    </form>
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="Does anything in the local records for this domain look unusual, and which evidence supports that?">
+      <button class="ghost small" type="submit">Anything unusual?</button>
+    </form>
+    {% elif kind == 'certificate' %}
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="Who issued this certificate, which store trusts it, and what should I verify about it?">
+      <button class="ghost small" type="submit">Who issued it?</button>
+    </form>
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="Does anything about this certificate or its trust record look unusual?">
+      <button class="ghost small" type="submit">Anything unusual?</button>
+    </form>
+    {% else %}
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="What version is installed, what update is offered, and what should I verify before changing it?">
+      <button class="ghost small" type="submit">Version and update</button>
+    </form>
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="Does anything about this package record look unusual or incomplete?">
+      <button class="ghost small" type="submit">Anything unusual?</button>
+    </form>
+    {% endif %}
+  </div>
 </div>
 {% else %}
 <p class="muted">Local AI is off. Enable it in <a href="/settings#ai">Settings</a>.</p>

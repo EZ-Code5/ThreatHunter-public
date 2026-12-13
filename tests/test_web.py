@@ -736,6 +736,19 @@ def test_anomaly_explanation_is_soft_when_ai_is_off(authed):
     assert "Local AI unavailable" in response.text
 
 
+def test_context_panels_offer_kind_specific_prompts(authed):
+    with db.session() as conn:
+        enable_local_ai(conn)
+    domain = authed.get("/ai/context/panel?kind=domain&key=example.test").text
+    assert "What do we know?" in domain
+    certificate = authed.get(
+        "/ai/context/panel?kind=certificate&key=abc123"
+    ).text
+    assert "Who issued it?" in certificate
+    software = authed.get("/ai/context/panel?kind=software&key=Test.App").text
+    assert "Version and update" in software
+
+
 def test_context_panel_and_ask_are_soft_when_ai_is_off(authed):
     with db.session() as conn:
         config.set_setting(conn, "ai_enabled", False)
