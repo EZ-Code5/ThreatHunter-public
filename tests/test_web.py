@@ -84,6 +84,7 @@ def test_static_assets_are_served_without_a_cookie(client):
         "/",
         "/findings",
         "/triage",
+        "/incidents",
         "/timeline",
         "/persistence",
         "/settings",
@@ -632,6 +633,35 @@ def test_yara_explain_button_appears_for_a_rule_match(authed):
     panel = authed.get(f"/findings/{finding_id}/panel").text
     assert "Explain matched YARA rule" in panel
     assert "HTH_Button_Rule" in panel
+
+
+def test_timeline_and_incidents_show_ai_actions_when_enabled(authed):
+    with db.session() as conn:
+        for key, title, module in (
+            ("inc-one", "Service installed", "eventlog"),
+            ("inc-two", "File association changed", "security_baseline"),
+        ):
+            conn.execute(
+                "INSERT INTO findings (dedupe_key, module, severity, title, description,"
+                " evidence, entity_ref, status, first_seen, last_seen, occurrences)"
+                " VALUES (?, ?, 'low', ?, 'd', ?, 'x', 'new', 'now', 'now', 1)",
+                (key, module, title, '{"path": "C:\\\\Tools\\\\evil.exe"}'),
+            )
+        enable_local_ai(conn)
+    timeline = authed.get("/timeline").text
+    assert "Unusual activity" in timeline
+    assert "Explain unusual activity locally" in timeline
+    incidents = authed.get("/incidents").text
+    assert "Service installed" in incidents
+    assert "Explain incident locally" in incidents
+
+
+def test_anomaly_explanation_is_soft_when_ai_is_off(authed):
+    with db.session() as conn:
+        config.set_setting(conn, "ai_enabled", False)
+    response = authed.post("/ai/anomalies", headers={"x-hth-csrf": CSRF})
+    assert response.status_code == 200
+    assert "Local AI unavailable" in response.text
 
 
 def test_software_page_highlights_new_versions(authed):

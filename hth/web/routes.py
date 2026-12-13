@@ -59,8 +59,10 @@ from ..core import (
     watchlist,
 )
 from ..core import admin as admin_engine
+from ..core import anomaly as anomaly_engine
 from ..core import digest as digest_engine
 from ..core import findings as findings_engine
+from ..core import incidents as incidents_engine
 from ..core import verdict as verdict_engine
 from ..core.findings import utcnow
 from ..intel import geoip, loldrivers, lookups, yaraforge
@@ -77,6 +79,7 @@ NAV = [
             ("dashboard", "/", "Dashboard", "dashboard"),
             ("findings", "/findings", "Findings", "alert"),
             ("triage", "/triage", "Triage", "check"),
+            ("incidents", "/incidents", "Incidents", "layers"),
             ("timeline", "/timeline", "Timeline", "activity"),
         ],
     ),
@@ -364,12 +367,16 @@ def timeline_page(request: Request, days: int = 30) -> HTMLResponse:
     window = days if days in {0, 7, 30, 90} else 30
     with db.session() as conn:
         rows = timeline.events(conn, days=window or None, limit=200)
+        anomalies = anomaly_engine.detect(conn)
+        settings = config.all_settings(conn)
     return _render(
         request,
         "timeline.html",
         page="timeline",
         rows=rows,
         days=window,
+        anomalies=anomalies,
+        ai_ready=assistant.configured(settings),
     )
 
 
@@ -676,6 +683,24 @@ def ai_changes(request: Request, refresh: str | None = Form(None)) -> HTMLRespon
     )
 
 
+@router.post("/ai/anomalies")
+def ai_anomalies(request: Request, refresh: str | None = Form(None)) -> HTMLResponse:
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.explain_anomalies(
+                conn, settings, force=refresh == "1"
+            )
+        except assistant.AssistantUnavailable as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request, "partials/ai_anomalies.html", {"result": result}
+    )
+
+
 @router.post("/triage/ask")
 def ask_triage_group(
     request: Request,
@@ -808,6 +833,20 @@ def triage_page(request: Request) -> HTMLResponse:
         groups=groups,
         counts=counts,
         total=total,
+        ai_ready=assistant.configured(settings),
+    )
+
+
+@router.get("/incidents", response_class=HTMLResponse)
+def incidents_page(request: Request) -> HTMLResponse:
+    with db.session() as conn:
+        clusters = incidents_engine.build(conn)
+        settings = config.all_settings(conn)
+    return _render(
+        request,
+        "incidents.html",
+        page="incidents",
+        incidents=clusters,
         ai_ready=assistant.configured(settings),
     )
 

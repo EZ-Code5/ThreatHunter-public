@@ -138,6 +138,19 @@ def test_changed_since_yesterday_caches(conn):
     assert calls.count("/v1/chat/completions") == 1
 
 
+def test_explain_anomalies_caches(conn):
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.explain_anomalies(conn, SETTINGS, client=client)
+        second = assistant.explain_anomalies(conn, SETTINGS, client=client)
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1
+
+
 def test_answer_group_question_caches(conn):
     first_id = insert_finding(conn, "First")
     second_id = insert_finding(conn, "Second")

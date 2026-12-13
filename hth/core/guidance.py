@@ -212,6 +212,19 @@ GUIDANCE: dict[str, Guidance] = {
             "Do not delete files in System32 by hand; uninstall the owner or update the driver.",
         ),
     ),
+    "outlook_rules": Guidance(
+        key="outlook_rules",
+        what="An Outlook inbox rule automatically acts on incoming mail, such as forwarding, deleting or running a script.",
+        why=(
+            "Attackers and malicious add-ins add rules to hide replies, forward mail to an "
+            "outside address or run a script. A rule you did not create is a persistence signal."
+        ),
+        how=(
+            "Open Outlook > File > Manage Rules & Alerts and compare each rule with this list.",
+            "Delete or disable a rule you do not recognise; check who has access to the mailbox.",
+            "If mail was forwarded externally, change the account password and review sent items.",
+        ),
+    ),
     "winsock_provider": Guidance(
         key="winsock_provider",
         what="A Winsock provider is a DLL Windows loads into programs that use the network.",

@@ -25,6 +25,38 @@
   <span class="muted small">{{ rows|length }} event(s)</span>
 </form>
 
+<section class="panel">
+  <div class="panel-head">
+    <h2>Unusual activity</h2>
+    <span class="muted small">today vs the previous week</span>
+  </div>
+  {% if anomalies %}
+  <table class="grid compact">
+    <thead><tr><th>Metric</th><th>Today</th><th>7-day mean</th><th>Ratio</th></tr></thead>
+    <tbody>
+      {% for item in anomalies %}
+      <tr>
+        <td>{{ item['label'] }}</td>
+        <td class="mono">{{ item['today'] }}</td>
+        <td class="mono">{{ item['baseline_mean'] }}</td>
+        <td class="mono">{% if item['ratio'] is none %}new{% else %}{{ item['ratio'] }}x{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="empty">No daily spike of at least 3 above the previous week.</p>
+  {% endif %}
+  {% if ai_ready %}
+  <div id="ai-anomalies-body" style="margin-top:8px">
+    <form hx-post="/ai/anomalies" hx-target="#ai-anomalies-body" hx-swap="innerHTML">
+      <button class="ghost small" type="submit">Explain unusual activity locally</button>
+      <span class="muted small">Only the counts above are sent to the loopback model.</span>
+    </form>
+  </div>
+  {% endif %}
+</section>
+
 {% if rows %}
 <table class="grid">
   <thead><tr><th>When</th><th>Kind</th><th>Event</th><th>Detail</th></tr></thead>

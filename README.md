@@ -294,11 +294,19 @@ findings, auto-starts, devices, listening sockets, outbound destinations and
 first-seen domains from the last 24 hours. A scheduled audit ending with nothing
 urgent still says what changed.
 
-**Triage inbox** (`/triage`) — new findings grouped by module and reason, so the
+**Triage inbox** (`/triage`) - new findings grouped by module and reason, so the
 ten "new device" rows are one decision. Bulk Acknowledge / False positive /
 Resolve, checkboxes for cross-group batches, and J/K/A/F/R shortcuts. Data tables
 sort when you click a column heading, and severity chips carry an icon as well as
 a colour.
+
+**Incidents** (`/incidents`) - open findings correlated by a shared path, hash, IP, domain,
+service, task or extension. Stock system paths, common host binaries and hash-only hubs are
+filtered out; each cluster can be explained by the local model.
+
+**Outlook rules** - the full audit reads enabled classic Outlook inbox rules through COM when a
+profile exists. Forwarding/script actions are medium and delete is low; a missing profile or New
+Outlook is reported as unavailable, never clean. Rules are never changed.
 
 **Reversible hardening** (`/hardening`) - nine changes: disable LLMNR, AutoPlay/AutoRun,
 PowerShell script-block logging, SmartScreen, hide the last user, block anonymous
@@ -322,7 +330,9 @@ after one UAC prompt. Both exclude the home-network scan, OTX/HIBP lookups and t
 driver DB.
 
 **Timeline** (`/timeline`) joins findings, scans, CIS history, actions, certificate changes,
-jobs and watchlist hits into one reverse-chronological view. **Settings → Backup and restore**
+jobs and watchlist hits into one reverse-chronological view. **Unusual activity** lists daily
+counts that are at least 3 and twice the previous week's mean, and the local model can explain
+the deltas. **Settings → Backup and restore**
 downloads a JSON bundle of settings, allow-list, watchlist and triage decisions; import offers
 merge or replace and excludes Credential Manager secrets. File-association commands are
 baselined separately, so a later change to a user-writable target is medium.
