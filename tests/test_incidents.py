@@ -38,3 +38,14 @@ def test_nested_evidence_entities_are_used(conn):
     add(conn, "one", "Driver A", evidence)
     add(conn, "two", "Driver B", evidence, module="security_baseline")
     assert build(conn)[0]["count"] == 2
+
+
+def test_expected_entities_hide_the_cluster(conn):
+    from hth import config
+
+    path = '{"path": "C:\\\\Tools\\\\evil.exe"}'
+    add(conn, "one", "Service installed", path, module="eventlog")
+    add(conn, "two", "File association changed", path, module="security_baseline")
+    shared = build(conn)[0]["shared"][0]
+    config.set_setting(conn, "incident_expected_entities", [shared])
+    assert build(conn) == []

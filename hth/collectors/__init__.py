@@ -161,7 +161,6 @@ AUDIT_SEQUENCE: tuple[str, ...] = (
     "defender",
     "security_baseline",
     "winsock",
-    "outlook_rules",
     "certificates",
     "cis",
     "persistence",

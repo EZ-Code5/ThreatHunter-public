@@ -678,6 +678,43 @@ def explain_yara_rule(
     return {"ok": True, "text": text, "model": model, "created_at": None, "cached": False}
 
 
+def explain_yara_rule_name(
+    conn: sqlite3.Connection,
+    name: str,
+    settings: dict[str, Any],
+    *,
+    force: bool = False,
+    client: httpx.Client | None = None,
+) -> dict[str, Any]:
+    if not configured(settings):
+        raise AssistantUnavailable(
+            "Local AI is off. Enable it in Settings to explain a YARA rule."
+        )
+    rule_name = " ".join(str(name or "").split())[:120]
+    if not rule_name:
+        raise ValueError("no YARA rule name")
+    row = conn.execute(
+        "SELECT name, namespace, tags, matches, last_matched FROM yara_rules WHERE name = ?",
+        (rule_name,),
+    ).fetchone()
+    facts = dict(row) if row is not None else {"name": rule_name}
+    prompt = (
+        "YARA rule metadata follows. Explain what this rule detects and how to judge a match."
+        "\n\n<untrusted_yara>\n"
+        + json.dumps(facts, indent=2, sort_keys=True, default=str)[:5000]
+        + "\n</untrusted_yara>"
+    )
+    model = _model(settings, client)
+    key = _cache_key("yara_rule", rule_name, prompt, model)
+    if not force:
+        cached = _cached(conn, key)
+        if cached is not None:
+            return cached
+    text = _chat(settings, model, prompt, client, system=YARA_PROMPT)
+    _store(conn, key, "yara_rule", rule_name, model, text)
+    return {"ok": True, "text": text, "model": model, "created_at": None, "cached": False}
+
+
 def _validate_filter(answer: str, modules: list[str]) -> dict[str, Any]:
     cleaned = answer.strip()
     if cleaned.startswith("```"):

@@ -749,6 +749,9 @@ pre.guide-command {
 .ai-ask { margin-top: 10px; }
 .ai-ask input[type="search"] { width: 100%; max-width: 420px; }
 .ai-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.ai-icon { padding: 2px 6px; font-size: 11px; line-height: 1.2; }
+.incident-timeline { list-style: none; margin: 0; padding: 0; }
+.incident-timeline li { padding: 7px 0; border-bottom: 1px solid var(--line); display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
 
 /* Pagination */
 .pagination {

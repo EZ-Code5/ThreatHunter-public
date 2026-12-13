@@ -199,3 +199,24 @@ def test_explain_yara_requires_a_rule_name(conn):
     row = conn.execute("SELECT * FROM findings WHERE id = ?", (finding_id,)).fetchone()
     with pytest.raises(ValueError, match="no YARA rule"):
         assistant.explain_yara_rule(conn, row, SETTINGS)
+
+
+def test_explain_yara_rule_name_caches(conn):
+    conn.execute(
+        "INSERT INTO yara_rules (name, namespace, tags, enabled, matches)"
+        " VALUES ('HTH_Rule_Name', 'test', '[\"test\"]', 1, 2)"
+    )
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.explain_yara_rule_name(
+            conn, "HTH_Rule_Name", SETTINGS, client=client
+        )
+        second = assistant.explain_yara_rule_name(
+            conn, "HTH_Rule_Name", SETTINGS, client=client
+        )
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1

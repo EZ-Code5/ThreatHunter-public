@@ -47,7 +47,7 @@
     </div>
     {% if recent %}
     <table class="grid">
-      <thead><tr><th>Severity</th><th>Finding</th><th>Last seen</th></tr></thead>
+      <thead><tr><th>Severity</th><th>Finding</th><th>Last seen</th><th></th></tr></thead>
       <tbody>
         {% for row in recent %}
         <tr>
@@ -57,6 +57,15 @@
             <div class="finding-desc">{{ row['description'] }}</div>
           </td>
           <td class="muted nowrap small">{{ row['last_seen'] }}</td>
+          <td>
+            {% if ai_ready %}
+            <button class="ghost small ai-icon" type="button"
+                    hx-get="/findings/{{ row['id'] }}/ai"
+                    hx-target="#drawer-body" hx-swap="innerHTML"
+                    hx-on:click="hthOpenDrawer()"
+                    title="Ask local AI about this event finding">&#10022; AI</button>
+            {% endif %}
+          </td>
         </tr>
         {% endfor %}
       </tbody>

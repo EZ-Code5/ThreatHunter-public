@@ -19,7 +19,7 @@
   <div class="panel-head">
     <h2>
       <span class="sev sev-{{ incident['severity'] }}">{{ incident['severity'] }}</span>
-      {{ incident['title'] }}
+      <a href="/incidents/{{ incident['id'] }}">{{ incident['title'] }}</a>
     </h2>
     <span class="muted small">
       {{ incident['count'] }} finding(s) &middot; {{ incident['modules']|join(', ') }}
@@ -29,6 +29,10 @@
     Shared:
     {% for key in incident['shared'] %}
     <span class="pill idle mono break">{{ key }}</span>
+    <form class="inline-form" hx-post="/incidents/ignore" hx-swap="none">
+      <input type="hidden" name="entity" value="{{ key }}">
+      <button class="ghost small" type="submit" title="Hide clusters that use this entity">ignore</button>
+    </form>
     {% endfor %}
   </p>
   <details class="evidence">
@@ -56,6 +60,27 @@
   {% endif %}
 </section>
 {% endfor %}
+<section class="panel">
+  <div class="panel-head">
+    <h2>Expected evidence</h2>
+    <span class="muted small">suppressed correlation keys</span>
+  </div>
+  {% if expected %}
+  <ul class="plain-list">
+    {% for entity in expected %}
+    <li>
+      <span class="mono small break">{{ entity }}</span>
+      <form class="inline-form" hx-post="/incidents/unignore" hx-swap="none">
+        <input type="hidden" name="entity" value="{{ entity }}">
+        <button class="ghost small" type="submit">remove</button>
+      </form>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p class="empty">No expected entities. Use "ignore" on a shared key to hide benign clusters.</p>
+  {% endif %}
+</section>
 {% else %}
 <section class="panel">
   <p class="empty">No open findings share a strong evidence entity. Nothing to correlate.</p>

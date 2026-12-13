@@ -63,6 +63,13 @@
         <td class="mono">{{ row['matches'] }}</td>
         <td class="muted nowrap small">{{ row['last_matched'] or '-' }}</td>
         <td>
+          {% if ai_ready %}
+          <form hx-post="/ai/yara-rule" hx-target="#drawer-body" hx-swap="innerHTML"
+                hx-on:click="hthOpenDrawer()">
+            <input type="hidden" name="name" value="{{ row['name'] }}">
+            <button class="ghost small" type="submit">Ask AI</button>
+          </form>
+          {% endif %}
           <form hx-post="/threat-scan/rules" hx-swap="none">
             <input type="hidden" name="name" value="{{ row['name'] }}">
             <input type="hidden" name="enable" value="{{ '0' if row['enabled'] else '1' }}">

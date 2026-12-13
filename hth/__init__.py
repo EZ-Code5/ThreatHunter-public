@@ -11,5 +11,5 @@ unconfigured without taking the rest of the application down:
     hth.web         server-rendered UI
 """
 
-__version__ = "1.29.0"
+__version__ = "1.30.0"
 APP_NAME = "Home Threat Hunter"

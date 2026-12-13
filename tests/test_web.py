@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from hth import config, db
 from hth.app import create_app
 from hth.core.findings import ingest
+from hth.core.incidents import build as build_incidents
 from hth.core.models import RawFinding
 from hth.security.session import SecurityContext
 
@@ -654,6 +655,51 @@ def test_timeline_and_incidents_show_ai_actions_when_enabled(authed):
     incidents = authed.get("/incidents").text
     assert "Service installed" in incidents
     assert "Explain incident locally" in incidents
+
+
+def test_incident_detail_page_and_expected_entity(authed):
+    with db.session() as conn:
+        for key, title, module in (
+            ("detail-one", "Service installed", "eventlog"),
+            ("detail-two", "File association changed", "security_baseline"),
+        ):
+            conn.execute(
+                "INSERT INTO findings (dedupe_key, module, severity, title, description,"
+                " evidence, entity_ref, status, first_seen, last_seen, occurrences)"
+                " VALUES (?, ?, 'low', ?, 'd', ?, 'x', 'new', 'now', 'now', 1)",
+                (key, module, title, '{"path": "C:\\\\Tools\\\\evil.exe"}'),
+            )
+    with db.session() as conn:
+        clusters = build_incidents(conn)
+    incident = clusters[0]
+    detail = authed.get(f"/incidents/{incident['id']}")
+    assert detail.status_code == 200
+    assert "Incident timeline" in detail.text
+    entity = incident["shared"][0]
+    ignored = authed.post(
+        "/incidents/ignore", data={"entity": entity}, headers={"x-hth-csrf": CSRF}
+    )
+    assert ignored.status_code == 204
+    assert "Service installed" not in authed.get("/incidents").text
+
+
+def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
+    with db.session() as conn:
+        seed_run_key_finding(conn)
+        conn.execute(
+            "INSERT OR REPLACE INTO yara_rules (name, namespace, tags, enabled, matches)"
+            " VALUES ('HTH_AI_Icon', 'test', '[]', 1, 0)"
+        )
+        conn.execute(
+            "INSERT INTO findings (dedupe_key, module, severity, title, description,"
+            " evidence, entity_ref, status, first_seen, last_seen, occurrences)"
+            " VALUES ('event-ai-icon', 'eventlog', 'low', 'Event log finding', 'd', '{}',"
+            " 'x', 'new', 'now', 'now', 1)"
+        )
+        enable_local_ai(conn)
+    assert "Ask local AI about this finding" in authed.get("/findings").text
+    assert "Ask AI" in authed.get("/yara-rules").text
+    assert "Ask local AI about this event finding" in authed.get("/event-logs").text
 
 
 def test_anomaly_explanation_is_soft_when_ai_is_off(authed):

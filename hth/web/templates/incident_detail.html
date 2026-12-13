@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Incident &middot; {{ app_name }}{% endblock %}
+
+{% block content %}
+<header class="page-head">
+  <div>
+    <h1>
+      <span class="sev sev-{{ incident['severity'] }}">{{ incident['severity'] }}</span>
+      {{ incident['title'] }}
+    </h1>
+    <p class="muted">
+      {{ incident['count'] }} correlated finding(s) &middot;
+      {{ incident['modules']|join(', ') }} &middot;
+      last {{ incident['last_seen']|age }}
+    </p>
+  </div>
+  <div class="actions">
+    <a class="button ghost" href="/incidents">All incidents</a>
+  </div>
+</header>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Shared evidence</h2>
+    <span class="muted small">correlation keys</span>
+  </div>
+  <p>
+    {% for key in incident['shared'] %}
+    <span class="pill idle mono break">{{ key }}</span>
+    <form class="inline-form" hx-post="/incidents/ignore" hx-swap="none">
+      <input type="hidden" name="entity" value="{{ key }}">
+      <button class="ghost small" type="submit" title="Hide clusters that use this entity">ignore</button>
+    </form>
+    {% endfor %}
+  </p>
+</section>
+
+<section class="panel">
+  <div class="panel-head">
+    <h2>Incident timeline</h2>
+    <span class="muted small">first seen, oldest first</span>
+  </div>
+  <ol class="incident-timeline">
+    {% for member in members %}
+    <li>
+      <span class="muted nowrap small">{{ member['first_seen'] }}</span>
+      <span class="sev sev-{{ member['severity'] }}">{{ member['severity'] }}</span>
+      <a href="/findings?q={{ member['title']|urlencode }}">{{ member['title'] }}</a>
+      <span class="muted small">
+        {{ member['module'] }} &middot; {{ member['status'] }}
+        {% if member['last_seen'] != member['first_seen'] %}
+        &middot; last {{ member['last_seen'] }}
+        {% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if ai_ready %}
+  <div id="ai-group-answer-{{ incident['id'] }}" class="ai-group-slot">
+    <form hx-post="/triage/ask"
+          hx-target="#ai-group-answer-{{ incident['id'] }}" hx-swap="innerHTML">
+      <input type="hidden" name="ids" value="{{ incident['id_text'] }}">
+      <input type="hidden" name="question"
+             value="Explain how these findings may be related and what to verify first, using only the evidence shown.">
+      <button class="ghost small" type="submit">Explain incident locally</button>
+    </form>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

@@ -732,6 +732,43 @@ def ask_triage_group(
     )
 
 
+@router.get("/findings/{finding_id}/ai", response_class=HTMLResponse)
+def finding_ai_panel(request: Request, finding_id: int) -> HTMLResponse:
+    with db.session() as conn:
+        row = findings_engine.get_finding(conn, finding_id)
+        if row is None:
+            return HTMLResponse("Finding not found", status_code=404)
+        settings = config.all_settings(conn)
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ask_finding.html",
+        {"row": row, "ai_ready": assistant.configured(settings)},
+    )
+
+
+@router.post("/ai/yara-rule")
+def ai_yara_rule(
+    request: Request, name: str = Form(""), refresh: str | None = Form(None)
+) -> HTMLResponse:
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.explain_yara_rule_name(
+                conn, name, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_yara_rule.html",
+        {"result": result, "name": name},
+    )
+
+
 @router.post("/findings/{finding_id}/explain-yara")
 def explain_yara(
     request: Request, finding_id: int, refresh: str | None = Form(None)
@@ -842,13 +879,65 @@ def incidents_page(request: Request) -> HTMLResponse:
     with db.session() as conn:
         clusters = incidents_engine.build(conn)
         settings = config.all_settings(conn)
+        expected = config.get_setting(conn, "incident_expected_entities", []) or []
     return _render(
         request,
         "incidents.html",
         page="incidents",
         incidents=clusters,
+        expected=expected,
         ai_ready=assistant.configured(settings),
     )
+
+
+@router.get("/incidents/{incident_id}", response_class=HTMLResponse)
+def incident_detail(request: Request, incident_id: str) -> HTMLResponse:
+    with db.session() as conn:
+        clusters = incidents_engine.build(conn)
+        incident = next((item for item in clusters if item["id"] == incident_id), None)
+        if incident is None:
+            return HTMLResponse("Incident not found", status_code=404)
+        settings = config.all_settings(conn)
+        members = sorted(
+            incident["members"],
+            key=lambda item: (str(item["first_seen"] or ""), int(item["id"])),
+        )
+    return _render(
+        request,
+        "incident_detail.html",
+        page="incidents",
+        incident=incident,
+        members=members,
+        ai_ready=assistant.configured(settings),
+    )
+
+
+@router.post("/incidents/ignore")
+def ignore_incident_entity(entity: str = Form("")) -> Response:
+    value = " ".join(str(entity or "").split())[:300]
+    if not value or value.split(":", 1)[0] not in {
+        "path", "hash", "host", "ip", "service", "task", "extension", "extension_id"
+    }:
+        return _redirect("/incidents", error="Unknown evidence entity.")
+    with db.session() as conn:
+        current = list(config.get_setting(conn, "incident_expected_entities", []) or [])
+        if value not in current:
+            current.append(value)
+            config.set_setting(conn, "incident_expected_entities", current[-100:])
+    return _redirect("/incidents", notice="Entity marked as expected; clusters using it are hidden.")
+
+
+@router.post("/incidents/unignore")
+def unignore_incident_entity(entity: str = Form("")) -> Response:
+    value = str(entity or "").strip()
+    with db.session() as conn:
+        current = [
+            item
+            for item in (config.get_setting(conn, "incident_expected_entities", []) or [])
+            if item != value
+        ]
+        config.set_setting(conn, "incident_expected_entities", current)
+    return _redirect("/incidents", notice="Entity removed from the expected list.")
 
 
 @router.post("/triage/explain")
@@ -1548,6 +1637,7 @@ def yara_rules_page(
         pages=pages,
         pack=pack,
         matched_count=matched_count,
+        ai_ready=assistant.configured(settings),
     )
 
 
@@ -2269,6 +2359,7 @@ def event_logs_page(request: Request) -> HTMLResponse:
         usb_rows = list(conn.execute("SELECT * FROM usb_devices ORDER BY last_seen DESC LIMIT 20"))
         active = jobs.active_job(conn, "eventlog")
         sysmon = eventlog.sysmon_info(conn)
+        settings = config.all_settings(conn)
     return _render(
         request,
         "event_logs.html",
@@ -2280,6 +2371,7 @@ def event_logs_page(request: Request) -> HTMLResponse:
         usb=usb_rows,
         active=active,
         sysmon=sysmon,
+        ai_ready=assistant.configured(settings),
     )
 
 

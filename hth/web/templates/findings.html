@@ -129,6 +129,13 @@
       </td>
       <td><span class="pill {{ row['status'] }}">{{ row['status'].replace('_', ' ') }}</span></td>
       <td class="action-cell">
+        {% if ai_ready %}
+        <button class="ghost small ai-icon" type="button"
+                hx-get="/findings/{{ row['id'] }}/ai"
+                hx-target="#drawer-body" hx-swap="innerHTML"
+                hx-on:click="hthOpenDrawer()"
+                title="Ask local AI about this finding" aria-label="Ask local AI">&#10022; AI</button>
+        {% endif %}
         {% if row['status'] != 'acknowledged' %}
         <form hx-post="/findings/{{ row['id'] }}/status" hx-swap="none">
           <input type="hidden" name="status" value="acknowledged">

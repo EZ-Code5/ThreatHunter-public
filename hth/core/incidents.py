@@ -14,6 +14,8 @@ import os
 import re
 from typing import Any
 
+from .. import config
+
 SEVERITY_RANK = {"high": 4, "medium": 3, "low": 2, "info": 1}
 STRONG_KEYS = {
     "path", "command", "file", "image", "driver", "key_path", "service", "task",
@@ -130,6 +132,9 @@ class _Union:
 
 
 def build(conn: Any, *, limit: int = 50) -> list[dict[str, Any]]:
+    expected = {
+        str(item) for item in (config.get_setting(conn, "incident_expected_entities", []) or [])
+    }
     rows = list(
         conn.execute(
             "SELECT * FROM findings WHERE status IN ('new', 'acknowledged')"
@@ -144,7 +149,11 @@ def build(conn: Any, *, limit: int = 50) -> list[dict[str, Any]]:
         for key in keys:
             owners.setdefault(key, []).append(finding_id)
     # A shared stock path/hash in hundreds of rows is a hub, not an incident.
-    owners = {key: ids for key, ids in owners.items() if len(ids) <= 20}
+    owners = {
+        key: ids
+        for key, ids in owners.items()
+        if len(ids) <= 20 and key not in expected
+    }
     union = _Union()
     for ids in owners.values():
         for other in ids[1:]:

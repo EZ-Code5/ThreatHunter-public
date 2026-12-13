@@ -231,12 +231,13 @@ and Refresh & scan.
 
 **Local AI (optional)** - a finding's evidence drawer has **Explain locally** and **Ask
 locally**, plus **Benign vs malicious**, **What to check next** and **Explain matched YARA rule**
-where a threat-scan finding has a rule. Ask locally answers from that finding's evidence, guidance
-and up to five related open findings selected by local TF-IDF (no embeddings or network). Triage
-groups have **Explain group locally** and **Ask group locally**, and the dashboard has **Today's
-brief** plus **What changed since yesterday?** from the deterministic digest. Findings also has an
-**Ask in plain English** filter that maps a question to severity, module, status, text and a day
-window. It calls
+where a threat-scan finding has a rule. Each Findings row, event-log finding and YARA rule also
+has a small **AI** action that opens the same drawer. Ask locally answers from that finding's
+evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
+or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
+dashboard has **Today's brief** plus **What changed since yesterday?** from the deterministic
+digest. Findings also has an **Ask in plain English** filter that maps a question to severity,
+module, status, text and a day window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If
 Qwen4/Unsloth is off, unreachable or returns an empty answer, the page shows a friendly error
@@ -302,11 +303,8 @@ a colour.
 
 **Incidents** (`/incidents`) - open findings correlated by a shared path, hash, IP, domain,
 service, task or extension. Stock system paths, common host binaries and hash-only hubs are
-filtered out; each cluster can be explained by the local model.
-
-**Outlook rules** - the full audit reads enabled classic Outlook inbox rules through COM when a
-profile exists. Forwarding/script actions are medium and delete is low; a missing profile or New
-Outlook is reported as unavailable, never clean. Rules are never changed.
+filtered out. Each incident has an oldest-first timeline, an AI explanation, and an expected-key
+allowlist for benign shared entities.
 
 **Reversible hardening** (`/hardening`) - nine changes: disable LLMNR, AutoPlay/AutoRun,
 PowerShell script-block logging, SmartScreen, hide the last user, block anonymous
