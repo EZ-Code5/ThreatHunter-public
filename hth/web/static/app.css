@@ -747,6 +747,7 @@ pre.guide-command {
 .ai-group-slot { margin-top: 6px; }
 .ai-ask { margin-top: 10px; }
 .ai-ask input[type="search"] { width: 100%; max-width: 420px; }
+.ai-quick { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 
 /* Pagination */
 .pagination {

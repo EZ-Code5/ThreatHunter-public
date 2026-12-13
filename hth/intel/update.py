@@ -18,9 +18,10 @@ from .feodo import FeodoTracker
 from .indicators import Indicator
 from .otx import AlienVaultOTX
 from .threatfox import ThreatFox
+from .urlhaus import URLhaus
 
 #: Feeds that need an abuse.ch Auth-Key.
-_ABUSECH_SOURCES = {"threatfox", "feodo"}
+_ABUSECH_SOURCES = {"threatfox", "feodo", "urlhaus"}
 
 
 @dataclass(slots=True)
@@ -53,6 +54,7 @@ def _providers(settings: dict) -> list[object]:
         AlienVaultOTX(otx_key),
         ThreatFox(abuse_key),
         FeodoTracker(abuse_key),
+        URLhaus(abuse_key, enabled=bool(settings.get("enable_urlhaus", True))),
     ]
 
 

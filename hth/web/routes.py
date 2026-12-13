@@ -1067,6 +1067,7 @@ async def save_settings(request: Request) -> Response:
         "enable_virustotal",
         "enable_malwarebazaar",
         "enable_geoip",
+        "enable_urlhaus",
     }
     numeric_keys = {
         "retention_days",

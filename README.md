@@ -155,7 +155,8 @@ Memory scanning is opt-in and elevated: up to 8 processes × 48 MB in 1 MB chunk
 A string straddling a chunk boundary can be missed — that is the documented
 trade-off. Feed downloads are rate-limited per provider, and a 429 or 5xx is
 retried twice with exponential backoff (honouring `Retry-After` when sent), so a
-shared free-tier quota does not silently cost you a lookup.
+shared free-tier quota does not silently cost you a lookup. URLhaus adds active/recent
+hostnames from its small hostfile export, using the same abuse.ch key and a Settings toggle.
 
 **YARA rules** (`/yara-rules`) — all 5,000+ Forge rules in one searchable, paginated table
 (rule name, namespace, tags, match count, last match) with Mute/Enable per rule. The Threat
@@ -207,7 +208,7 @@ shared addresses, so it starts at Low and only reaches Medium with a malware/C2 
 
 **Observed domains** (`/domains`) — the resolver-cache history the threat scan already
 collects, grouped by domain and sorted by first seen. Shows resolved IPs with their
-countries, matches against the local OTX/ThreatFox/Feodo indicators (parent domains
+countries, matches against the local OTX/ThreatFox/Feodo/URLhaus indicators (parent domains
 included), and the cached OTX answer. Filters for 24 hours, 7 days, 30 days or all. This
 is local history, not a global passive-DNS service; when Windows has no resolver cache
 entries (common with DNS-over-HTTPS), the page says so.
@@ -229,11 +230,12 @@ low, and a removal is info. No TLS traffic is intercepted. The collector runs in
 and Refresh & scan.
 
 **Local AI (optional)** - a finding's evidence drawer has **Explain locally** and **Ask
-locally**, Triage groups have **Explain group locally**, and the dashboard has **Today's brief**,
-which summarises the last 24 hours from deterministic counts. Ask locally answers a question
-from that finding's evidence, guidance and up to three related finding titles. Findings also has
-an **Ask in plain English** filter that maps a question to severity, module, status, text and a
-day window. It calls
+locally**, plus **Benign vs malicious** and **What to check next** quick prompts. Ask locally
+answers from that finding's evidence, guidance and up to five related open findings selected by
+local TF-IDF (no embeddings or network). Triage groups have **Explain group locally**, and the
+dashboard has **Today's brief**, which summarises the last 24 hours from deterministic counts.
+Findings also has an **Ask in plain English** filter that maps a question to severity, module,
+status, text and a day window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If
 Qwen4/Unsloth is off, unreachable or returns an empty answer, the page shows a friendly error

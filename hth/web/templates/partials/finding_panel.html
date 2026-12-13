@@ -62,6 +62,20 @@
                placeholder="Ask about this evidence&hellip;">
         <button class="ghost small" type="submit">Ask locally</button>
       </form>
+      <div class="ai-quick">
+        <form hx-post="/findings/{{ row['id'] }}/ask"
+              hx-target="#ai-answer-{{ row['id'] }}" hx-swap="innerHTML">
+          <input type="hidden" name="question"
+                 value="Give the strongest benign explanation and the strongest malicious explanation for this finding, then name the specific evidence that would distinguish them.">
+          <button class="ghost small" type="submit">Benign vs malicious</button>
+        </form>
+        <form hx-post="/findings/{{ row['id'] }}/ask"
+              hx-target="#ai-answer-{{ row['id'] }}" hx-swap="innerHTML">
+          <input type="hidden" name="question"
+                 value="What are the two or three safest next checks that would confirm or rule out this finding, using only the evidence shown?">
+          <button class="ghost small" type="submit">What to check next</button>
+        </form>
+      </div>
     </div>
     {% else %}
     <p class="muted small">

@@ -21,7 +21,7 @@ from urllib.parse import urlparse
 import httpx
 
 from ..security import secrets
-from . import guidance
+from . import guidance, retrieval
 
 PROMPT_VERSION = 1
 MAX_EVIDENCE_CHARS = 4000
@@ -417,15 +417,7 @@ def answer_question(
     guide = guidance.for_key(
         row["guidance_key"] or row["entity_ref"], module=row["module"]
     )
-    related = [
-        f"- [{item['severity']}] {item['title']}"
-        for item in conn.execute(
-            "SELECT severity, title FROM findings WHERE module = ? AND id <> ?"
-            " AND status NOT IN ('resolved', 'false_positive')"
-            " ORDER BY last_seen DESC, id DESC LIMIT 3",
-            (row["module"], row["id"]),
-        )
-    ]
+    related = retrieval.related_findings(conn, row, limit=5)
     parts = [
         f"Question: {text}",
         f"Finding title: {row['title']}",
@@ -442,7 +434,12 @@ def answer_question(
     encoded = json.dumps(evidence, indent=2, sort_keys=True, default=str)
     parts.append("<untrusted_evidence>\n" + encoded[:MAX_EVIDENCE_CHARS] + "\n</untrusted_evidence>")
     if related:
-        parts.append("<related_titles>\n" + "\n".join(related) + "\n</related_titles>")
+        lines = [
+            f"- [{item['severity']}][{item['module']}] {item['title']}"
+            + (f" — {item['description']}" if item["description"] else "")
+            for item in related
+        ]
+        parts.append("<related_findings>\n" + "\n".join(lines)[:1800] + "\n</related_findings>")
     prompt = "\n\n".join(parts)
     model = _model(settings, client)
     subject = f"{row['id']}:{hashlib.sha256(text.encode('utf-8')).hexdigest()[:10]}"

@@ -580,6 +580,9 @@ def test_dashboard_and_findings_show_ai_tools_only_when_enabled(authed):
     assert "Today's brief" in authed.get("/").text
     assert "Apply AI filter" in authed.get("/findings").text
     assert "Ask locally" in authed.get(f"/findings/{finding_id}/panel").text
+    panel = authed.get(f"/findings/{finding_id}/panel").text
+    assert "Benign vs malicious" in panel
+    assert "What to check next" in panel
 
 
 def test_software_page_highlights_new_versions(authed):

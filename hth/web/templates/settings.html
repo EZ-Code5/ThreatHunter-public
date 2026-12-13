@@ -61,6 +61,19 @@
       </span>
     </fieldset>
 
+    <fieldset>
+      <legend>Threat-intel feeds</legend>
+      <label class="check">
+        <input type="checkbox" name="enable_urlhaus" {% if settings['enable_urlhaus'] %}checked{% endif %}>
+        Download URLhaus malware hostnames
+      </label>
+      <span class="muted small">
+        Uses the abuse.ch key to read URLhaus's recent export. Only hostnames are stored, for
+        DNS-history matching; nothing is submitted. The feed is large, so turn it off if the
+        scheduled update is too slow.
+      </span>
+    </fieldset>
+
     <fieldset class="stack">
       <legend>Extra watched paths</legend>
       <span class="muted small">
