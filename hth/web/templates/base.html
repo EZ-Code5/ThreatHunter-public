@@ -113,7 +113,13 @@
       return /\/ai\/|\/ask|\/explain/.test(path || '');
     }
     function showAiWaiting(evt) {
-      var path = evt.detail.pathInfo && evt.detail.pathInfo.requestPath;
+      var detail = evt.detail || {};
+      var path =
+        (detail.pathInfo && detail.pathInfo.requestPath) ||
+        (detail.requestConfig && detail.requestConfig.path) ||
+        (detail.elt && detail.elt.getAttribute &&
+          (detail.elt.getAttribute('hx-post') || detail.elt.getAttribute('hx-get'))) ||
+        '';
       if (aiProgress && isAiRequest(path)) aiProgress.classList.add('show');
     }
     function hideAiWaiting() {
