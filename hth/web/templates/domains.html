@@ -8,7 +8,8 @@
     <p class="muted">
       What this PC resolved, taken from the local DNS cache by the threat scan. New names and
       names already known to OTX or ThreatFox are worth a second look. This is local history,
-      not a global passive-DNS service.
+      not a global passive-DNS service. **Check VT** sends only that domain name to VirusTotal;
+      **Talos** opens a manual lookup in your browser.
     </p>
   </div>
   <div class="actions">
@@ -72,7 +73,7 @@
     <thead>
       <tr>
         <th>Domain</th><th>First seen</th><th>Last seen</th>
-        <th>Resolved IPs</th><th>Feed match</th><th>OTX</th><th></th>
+        <th>Resolved IPs</th><th>Feed match</th><th>OTX</th><th>Reputation</th><th></th>
       </tr>
     </thead>
     <tbody>
@@ -114,6 +115,32 @@
           {% else %}
           <span class="muted small">not checked</span>
           {% endif %}
+        </td>
+        <td>
+          {% set reput = vt.get(row['name']) %}
+          {% if reput %}
+            {% if reput['status'] == 'found' %}
+            <span class="pill fail" title="{{ reput['categories']|join(', ') }}">{{ reput['summary'] }}</span>
+            {% elif reput['status'] == 'clean' %}
+            <span class="pill ok">{{ reput['summary'] }}</span>
+            {% else %}
+            <span class="pill warn" title="{{ reput['error'] or '' }}">{{ reput['status'] }}</span>
+            {% endif %}
+            <div class="muted small nowrap">{{ reput['checked_at']|age }}</div>
+          {% else %}
+          <span class="muted small">not checked</span>
+          {% endif %}
+          <div class="small" style="margin-top:4px">
+            {% if vt_ready %}
+            <form class="inline-form" hx-post="/domains/reputation" hx-swap="none"
+                  title="Sends this domain name to VirusTotal">
+              <input type="hidden" name="name" value="{{ row['name'] }}">
+              <button class="ghost small" type="submit">Check VT</button>
+            </form>
+            {% endif %}
+            <a class="link small" target="_blank" rel="noopener"
+               href="https://talosintelligence.com/reputation_center/lookup?search={{ row['name']|urlencode }}">Talos</a>
+          </div>
         </td>
         <td>
           {% if ai_ready %}

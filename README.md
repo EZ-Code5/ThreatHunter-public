@@ -214,7 +214,9 @@ collects, grouped by domain and sorted by first seen. Shows resolved IPs with th
 countries, matches against the local OTX/ThreatFox/Feodo/URLhaus indicators (parent domains
 included), and the cached OTX answer. Filters for 24 hours, 7 days, 30 days or all. This
 is local history, not a global passive-DNS service; when Windows has no resolver cache
-entries (common with DNS-over-HTTPS), the page says so.
+entries (common with DNS-over-HTTPS), the page says so. **Check VT** sends only that domain
+name to VirusTotal on click, caches the verdict, and shows positives/total, categories and check
+time; **Talos** opens a manual reputation lookup in a new tab.
 
 Safety rails: only RFC1918 ranges, never larger than a /24, carrier-grade NAT
 (Tailscale) refused, virtual/VPN adapters skipped, and **every scan requires a

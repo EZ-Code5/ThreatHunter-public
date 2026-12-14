@@ -7,12 +7,29 @@ before the call and answers are cached by hash in ``file_verdicts``.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import httpx
 
 from .base import HashIntel, RateLimiter, RetryPolicy, build_client
+from .indicators import normalize_value
 
 BASE_URL = "https://www.virustotal.com/api/v3"
 REPORT_URL = "https://www.virustotal.com/gui/file/{sha256}"
+DOMAIN_REPORT_URL = "https://www.virustotal.com/gui/domain/{domain}"
+
+
+@dataclass(slots=True)
+class DomainIntel:
+    """Domain reputation result (mirrors :class:`HashIntel`'s shape)."""
+
+    status: str
+    positives: int = 0
+    total: int = 0
+    categories: list[str] = field(default_factory=list)
+    reputation: int | None = None
+    report_url: str | None = None
+    error: str | None = None
 
 
 class VirusTotal:
@@ -82,6 +99,72 @@ class VirusTotal:
             return HashIntel(source=self.name, status="error", error="unexpected response shape")
 
         return _parse(sha256, attributes)
+
+    def lookup_domain(self, domain: str) -> DomainIntel:
+        """Look up one domain. Never raises; failures become a status."""
+        if not self.api_key:
+            return DomainIntel(status="not_configured")
+        value = normalize_value("domain", domain)
+        if value is None:
+            return DomainIntel(status="error", error="not a domain")
+
+        self.limiter.acquire()
+        try:
+            response = self.retry.call(
+                lambda: self.client.get(
+                    f"{BASE_URL}/domains/{value}",
+                    headers={"x-apikey": self.api_key},
+                )
+            )
+        except httpx.HTTPError as exc:
+            return DomainIntel(status="error", error=f"network error: {type(exc).__name__}")
+
+        if response.status_code == 404:
+            return DomainIntel(
+                status="not_found",
+                report_url=DOMAIN_REPORT_URL.format(domain=value),
+            )
+        if response.status_code in (401, 403):
+            return DomainIntel(status="error", error="API key rejected")
+        if response.status_code == 429:
+            return DomainIntel(status="rate_limited")
+        if response.status_code != 200:
+            return DomainIntel(status="error", error=f"HTTP {response.status_code}")
+
+        try:
+            payload = response.json()
+            attributes = payload["data"]["attributes"]
+        except (ValueError, KeyError, TypeError):
+            return DomainIntel(status="error", error="unexpected response shape")
+        return _parse_domain(value, attributes)
+
+
+def _parse_domain(value: str, attributes: dict) -> DomainIntel:
+    stats = attributes.get("last_analysis_stats") or {}
+    malicious = int(stats.get("malicious") or 0)
+    suspicious = int(stats.get("suspicious") or 0)
+    positives = malicious + suspicious
+    total = sum(int(item) for item in stats.values() if isinstance(item, int | float))
+
+    raw_categories = attributes.get("categories") or {}
+    if not isinstance(raw_categories, dict):
+        raw_categories = {}
+    categories = sorted(str(name) for name in raw_categories.values() if isinstance(name, str | int | float))
+
+    reputation_raw = attributes.get("reputation")
+    try:
+        reputation = int(reputation_raw) if reputation_raw is not None else None
+    except (TypeError, ValueError):
+        reputation = None
+
+    return DomainIntel(
+        status="ok",
+        positives=positives,
+        total=total,
+        categories=categories,
+        reputation=reputation,
+        report_url=DOMAIN_REPORT_URL.format(domain=value),
+    )
 
 
 def _parse(sha256: str, attributes: dict) -> HashIntel:

@@ -65,7 +65,7 @@ from ..core import findings as findings_engine
 from ..core import incidents as incidents_engine
 from ..core import verdict as verdict_engine
 from ..core.findings import utcnow
-from ..intel import geoip, loldrivers, lookups, yaraforge
+from ..intel import domain_reputation, geoip, loldrivers, lookups, virustotal, yaraforge
 from ..intel import indicators as indicator_store
 from ..security import secrets
 from ..security.session import COOKIE_NAME
@@ -2264,6 +2264,7 @@ def domains_page(
         stats = domains.stats(conn)
         otx_active = jobs.active_job(conn, "otx_domains")
         settings = config.all_settings(conn)
+        vt_rows = domain_reputation.for_domains(conn, [row["name"] for row in rows])
     return _render(
         request,
         "domains.html",
@@ -2274,8 +2275,38 @@ def domains_page(
         query=q or "",
         otx_active=otx_active,
         otx_ready=bool(secrets.get_secret("otx_api_key")),
+        vt=vt_rows,
+        vt_ready=bool(secrets.get_secret("virustotal_api_key"))
+        and bool(settings.get("enable_virustotal", True)),
         ai_ready=assistant.configured(settings),
     )
+
+
+@router.post("/domains/reputation")
+def check_domain_reputation(name: str = Form(...)) -> Response:
+    value = " ".join(str(name or "").split())
+    key = secrets.get_secret("virustotal_api_key")
+    if not key:
+        return _redirect("/domains", error="Add a VirusTotal API key in Settings first.")
+    try:
+        with db.session() as conn:
+            result = domain_reputation.lookup(
+                conn, value, virustotal.VirusTotal(key)
+            )
+    except ValueError:
+        return _redirect("/domains", error="That is not a domain.")
+    if result["status"] == "found":
+        message = (
+            f"VirusTotal: {result['positives']}/{result['total']} engines flag {value}."
+        )
+    elif result["status"] == "clean":
+        message = f"VirusTotal: {result['summary']} for {value}."
+    else:
+        return _redirect(
+            "/domains",
+            error=f"VirusTotal lookup failed: {result.get('error') or result['status']}.",
+        )
+    return _redirect(f"/domains?q={quote(value)}", notice=message)
 
 
 # --------------------------------------------------------------------------

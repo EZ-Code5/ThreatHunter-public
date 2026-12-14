@@ -744,6 +744,43 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
     assert 'id="ai-progress"' in authed.get("/").text
 
 
+def test_domain_reputation_route_is_soft_without_a_key(authed, monkeypatch):
+    monkeypatch.setattr("hth.web.routes.secrets.get_secret", lambda name: None)
+    response = authed.post(
+        "/domains/reputation",
+        data={"name": "example.test"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    assert response.status_code == 204
+    assert "VirusTotal%20API%20key" in response.headers["hx-redirect"]
+
+
+def test_domain_reputation_route_reports_a_cached_result(authed, monkeypatch):
+    monkeypatch.setattr(
+        "hth.web.routes.secrets.get_secret",
+        lambda name: "key" if name == "virustotal_api_key" else None,
+    )
+    monkeypatch.setattr(
+        "hth.web.routes.domain_reputation.lookup",
+        lambda conn, name, vt: {
+            "status": "found",
+            "positives": 3,
+            "total": 70,
+            "summary": "3/70 engines",
+            "checked_at": "now",
+            "error": None,
+        },
+    )
+    response = authed.post(
+        "/domains/reputation",
+        data={"name": "example.test"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    assert response.status_code == 204
+    assert "VirusTotal" in response.headers["hx-redirect"]
+    assert "3/70" in response.headers["hx-redirect"]
+
+
 def test_anomaly_explanation_is_soft_when_ai_is_off(authed):
     with db.session() as conn:
         config.set_setting(conn, "ai_enabled", False)
