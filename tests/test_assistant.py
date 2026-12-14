@@ -253,3 +253,14 @@ def test_context_facts_for_a_timeline_finding(conn):
     facts = assistant.context_facts(conn, "timeline", f"finding:{finding_id}")
     assert facts["event_kind"] == "finding"
     assert facts["title"] == "Timeline finding"
+
+
+def test_context_facts_for_software_history(conn):
+    conn.execute(
+        "INSERT INTO software_updates (package_id, name, state, output, started_at, finished_at)"
+        " VALUES ('Test.App', 'Test App', 'failed', 'winget error 0x8A15002B', 'now', 'now')"
+    )
+    history_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    facts = assistant.context_facts(conn, "software_update", str(history_id))
+    assert facts["name"] == "Test App"
+    assert "0x8A15002B" in facts["output"]

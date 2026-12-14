@@ -211,7 +211,7 @@
     <span class="muted small">newest first</span>
   </div>
   <table class="grid compact">
-    <thead><tr><th>When</th><th>Package</th><th>State</th><th>winget answer</th></tr></thead>
+    <thead><tr><th>When</th><th>Package</th><th>State</th><th>winget answer</th><th></th></tr></thead>
     <tbody>
       {% for update in updates %}
       <tr>
@@ -232,6 +232,14 @@
             <pre>{{ update['output'] }}</pre>
           </details>
         </td>
+        <td>
+          {% if ai_ready %}
+          <button class="ghost small ai-icon" type="button"
+                  hx-get="/ai/context/panel?kind=software_update&amp;key={{ update['id'] }}"
+                  hx-target="#drawer-body" hx-swap="innerHTML" hx-on:click="hthOpenDrawer()"
+                  title="Ask local AI about this update">&#10022; AI</button>
+          {% endif %}
+        </td>
       </tr>
       {% endfor %}
     </tbody>
@@ -246,7 +254,7 @@
     <span class="muted small">newest first</span>
   </div>
   <table class="grid compact">
-    <thead><tr><th>When</th><th>Application</th><th>State</th><th>winget answer</th></tr></thead>
+    <thead><tr><th>When</th><th>Application</th><th>State</th><th>winget answer</th><th></th></tr></thead>
     <tbody>
       {% for item in uninstalls %}
       <tr>
@@ -266,6 +274,14 @@
             <summary>{{ item['output'][:110] or 'no output' }}</summary>
             <pre>{{ item['output'] }}</pre>
           </details>
+        </td>
+        <td>
+          {% if ai_ready %}
+          <button class="ghost small ai-icon" type="button"
+                  hx-get="/ai/context/panel?kind=software_uninstall&amp;key={{ item['id'] }}"
+                  hx-target="#drawer-body" hx-swap="innerHTML" hx-on:click="hthOpenDrawer()"
+                  title="Ask local AI about this uninstall">&#10022; AI</button>
+          {% endif %}
         </td>
       </tr>
       {% endfor %}

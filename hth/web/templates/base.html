@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/app.css?v={{ version }}">
   <script src="/static/vendor/htmx.min.js" defer></script>
   <script src="/static/app.js?v={{ version }}" defer></script>
+  <script src="/static/ai.js?v={{ version }}" defer></script>
 </head>
 <body>
 <div class="shell">
@@ -109,73 +110,9 @@
     console.error('request failed', evt.detail);
   });
 
-  (function () {
-    function copyFallback(text) {
-      var area = document.createElement('textarea');
-      area.value = text;
-      area.setAttribute('readonly', 'readonly');
-      area.style.position = 'fixed';
-      area.style.opacity = '0';
-      document.body.appendChild(area);
-      area.select();
-      var ok = false;
-      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
-      area.remove();
-      return ok;
-    }
-    window.hthCopyAi = function (button) {
-      var box = button.closest('.ai-box');
-      if (!box) return;
-      var textNode = box.querySelector('.ai-text');
-      if (!textNode) return;
-      var text = textNode.textContent.trim();
-      var settled = false;
-      var old = button.textContent;
-      function finish(ok) {
-        if (settled) return;
-        settled = true;
-        button.textContent = ok ? 'Copied' : 'Copy failed';
-        setTimeout(function () { button.textContent = old; }, 1500);
-      }
-      var timer = setTimeout(function () { finish(copyFallback(text)); }, 700);
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          clearTimeout(timer);
-          finish(true);
-        }).catch(function () {
-          clearTimeout(timer);
-          finish(copyFallback(text));
-        });
-      } else {
-        clearTimeout(timer);
-        finish(copyFallback(text));
-      }
-    };
-  })();
-
-  (function () {
-    var aiProgress = document.getElementById('ai-progress');
-    function isAiRequest(path) {
-      return /\/ai\/|\/ask|\/explain/.test(path || '');
-    }
-    function showAiWaiting(evt) {
-      var detail = evt.detail || {};
-      var path =
-        (detail.pathInfo && detail.pathInfo.requestPath) ||
-        (detail.requestConfig && detail.requestConfig.path) ||
-        (detail.elt && detail.elt.getAttribute &&
-          (detail.elt.getAttribute('hx-post') || detail.elt.getAttribute('hx-get'))) ||
-        '';
-      if (aiProgress && isAiRequest(path)) aiProgress.classList.add('show');
-    }
-    function hideAiWaiting() {
-      if (aiProgress) aiProgress.classList.remove('show');
-    }
-    document.body.addEventListener('htmx:beforeRequest', showAiWaiting);
-    document.body.addEventListener('htmx:afterRequest', hideAiWaiting);
-    document.body.addEventListener('htmx:sendError', hideAiWaiting);
-    document.body.addEventListener('htmx:timeout', hideAiWaiting);
-  })();
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.hthAiInitProgress) window.hthAiInitProgress();
+  });
 
   (function () {
     var nav = document.querySelector('.sidebar nav');

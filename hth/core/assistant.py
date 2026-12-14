@@ -646,6 +646,20 @@ def context_facts(conn: sqlite3.Connection, kind: str, key: str) -> dict[str, An
             )
         ]
         return {"kind": "software", "package": value, "updates": rows}
+    if kind in {"software_update", "software_uninstall"}:
+        table = "software_updates" if kind == "software_update" else "software_uninstalls"
+        row = conn.execute(f"SELECT * FROM {table} WHERE id = ?", (value,)).fetchone()
+        if row is None:
+            raise ValueError("software history entry no longer exists")
+        return {
+            "kind": kind,
+            "package_id": row["package_id"],
+            "name": row["name"],
+            "state": row["state"],
+            "output": str(row["output"] or "")[:2000],
+            "started_at": row["started_at"],
+            "finished_at": row["finished_at"],
+        }
     if kind == "certificate":
         rows = [
             {

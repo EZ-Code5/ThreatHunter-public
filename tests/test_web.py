@@ -722,6 +722,14 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
             " first_seen, last_seen, present, baseline) VALUES ('Root', 'abc123',"
             " 'CN=Icon', 'CN=Issuer', '2030-01-01', 'now', 'now', 1, 0)"
         )
+        conn.execute(
+            "INSERT INTO software_updates (package_id, name, state, output, started_at, finished_at)"
+            " VALUES ('HTH.Icon', 'Icon App', 'failed', 'winget error', 'now', 'now')"
+        )
+        conn.execute(
+            "INSERT INTO software_uninstalls (package_id, name, state, output, started_at, finished_at)"
+            " VALUES ('HTH.Icon', 'Icon App', 'done', 'removed', 'now', 'now')"
+        )
         enable_local_ai(conn)
     assert "Ask local AI about this finding" in authed.get("/findings").text
     assert "Ask AI" in authed.get("/yara-rules").text
@@ -730,6 +738,8 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
     assert "Ask local AI about this domain" in authed.get("/domains").text
     assert "Ask local AI about this package" in authed.get("/software").text
     assert "Ask local AI about this certificate" in authed.get("/certificates").text
+    assert "Ask local AI about this update" in authed.get("/software").text
+    assert "Ask local AI about this uninstall" in authed.get("/software").text
     assert "Ask local AI about this event" in authed.get("/timeline").text
     assert 'id="ai-progress"' in authed.get("/").text
 
@@ -753,6 +763,16 @@ def test_context_panels_offer_kind_specific_prompts(authed):
     assert "Who issued it?" in certificate
     software = authed.get("/ai/context/panel?kind=software&key=Test.App").text
     assert "Version and update" in software
+    with db.session() as conn:
+        conn.execute(
+            "INSERT INTO software_updates (package_id, name, state, output, started_at, finished_at)"
+            " VALUES ('Test.App', 'Test App', 'failed', 'error', 'now', 'now')"
+        )
+        history_id = conn.execute("SELECT last_insert_rowid()").fetchone()[0]
+    history = authed.get(
+        f"/ai/context/panel?kind=software_update&key={history_id}"
+    ).text
+    assert "What happened?" in history
 
 
 def test_slow_ai_answer_has_copy_and_spinner_contract(authed, monkeypatch):
@@ -795,8 +815,11 @@ def test_slow_ai_answer_has_copy_and_spinner_contract(authed, monkeypatch):
     home = authed.get("/").text
     assert 'id="ai-progress"' in home
     assert "Asking local AI" in home
-    assert "requestConfig.path" in home
-    assert "htmx:beforeRequest" in home
+    assert "hthAiInitProgress" in home
+    script = authed.get("/static/ai.js").text
+    assert "requestConfig.path" in script
+    assert "htmx:beforeRequest" in script
+    assert "hthAiMarkdown" in script
 
 
 def test_context_panel_and_ask_are_soft_when_ai_is_off(authed):

@@ -191,6 +191,8 @@ command or run it after confirmation; "Update all" is a separately confirmed bat
 known package ID or the exact registered name. It never runs a registry uninstall string and
 never deletes files itself. Both updates and uninstalls are explicit exceptions to the
 undoable-actions rule: each is recorded with winget's answer and cannot be reverted from here.
+Recent update and uninstall attempts have an **AI** action with **What happened?** and
+**Anything unusual?**, answered from the stored state and winget output.
 Some installers/uninstallers ask for administrator approval themselves; the server never
 elevates.
 
@@ -236,7 +238,8 @@ where a threat-scan finding has a rule. Each Findings row, event-log finding, YA
 software package and certificate also has a small **AI** action that opens the same drawer, with a
 spinner while the request is in flight. Domain, certificate and software drawers add quick prompts
 such as **What do we know?**, **Who issued it?** and **Version and update**; timeline events add
-**What does it mean?** and **What next?**, and every answer has **Copy**. Ask locally answers
+**What does it mean?** and **What next?**, and every answer has **Copy**, which writes a Markdown
+heading, source line and answer text. Ask locally answers
 from that finding's
 evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
 or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
