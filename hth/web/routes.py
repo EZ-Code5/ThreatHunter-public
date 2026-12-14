@@ -701,6 +701,30 @@ def ai_anomalies(request: Request, refresh: str | None = Form(None)) -> HTMLResp
     )
 
 
+@router.post("/ai/posture")
+def ai_posture(
+    request: Request,
+    question: str = Form(""),
+    refresh: str | None = Form(None),
+) -> HTMLResponse:
+    with db.session() as conn:
+        settings = config.all_settings(conn)
+        try:
+            result = assistant.answer_posture(
+                conn, question, settings, force=refresh == "1"
+            )
+        except (assistant.AssistantUnavailable, ValueError) as exc:
+            result = {"ok": False, "error": str(exc)}
+        except Exception as exc:  # noqa: BLE001 - the local model must never crash a page
+            result = {"ok": False, "error": f"Local AI failed: {type(exc).__name__}"}
+    templates = request.app.state.templates
+    return templates.TemplateResponse(
+        request,
+        "partials/ai_posture.html",
+        {"result": result, "question": question},
+    )
+
+
 @router.post("/triage/ask")
 def ask_triage_group(
     request: Request,

@@ -584,6 +584,8 @@ def test_dashboard_and_findings_show_ai_tools_only_when_enabled(authed):
         enable_local_ai(conn)
     assert "Today's brief" in authed.get("/").text
     assert "What changed since yesterday" in authed.get("/").text
+    assert "Ask about this PC" in authed.get("/").text
+    assert "Biggest risk" in authed.get("/").text
     assert "Apply AI filter" in authed.get("/findings").text
     assert "Ask group locally" in authed.get("/triage").text
     panel = authed.get(f"/findings/{finding_id}/panel").text
@@ -785,6 +787,18 @@ def test_anomaly_explanation_is_soft_when_ai_is_off(authed):
     with db.session() as conn:
         config.set_setting(conn, "ai_enabled", False)
     response = authed.post("/ai/anomalies", headers={"x-hth-csrf": CSRF})
+    assert response.status_code == 200
+    assert "Local AI unavailable" in response.text
+
+
+def test_posture_answer_is_soft_when_ai_is_off(authed):
+    with db.session() as conn:
+        config.set_setting(conn, "ai_enabled", False)
+    response = authed.post(
+        "/ai/posture",
+        data={"question": "What is my biggest risk?"},
+        headers={"x-hth-csrf": CSRF},
+    )
     assert response.status_code == 200
     assert "Local AI unavailable" in response.text
 

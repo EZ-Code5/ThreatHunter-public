@@ -246,7 +246,9 @@ from that finding's
 evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
 or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
 dashboard has **Today's brief** plus **What changed since yesterday?** from the deterministic
-digest. Findings also has an **Ask in plain English** filter that maps a question to severity,
+digest. **Ask about this PC** at the top answers questions from a deterministic posture facts
+object (findings, incidents, scans, failing checks, domains, software, anomalies). Findings also
+has an **Ask in plain English** filter that maps a question to severity,
 module, status, text and a day window. It calls
 only a loopback OpenAI-compatible endpoint (127.0.0.1/localhost) and is disabled by default.
 Configure it in Settings; the API key is optional and stored in Credential Manager. If

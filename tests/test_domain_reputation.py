@@ -125,3 +125,18 @@ def test_for_domains_returns_cached_decorated_rows(conn):
     assert row["positives"] == 3
     assert row["total"] == 70
     assert row["categories"] == ["malware", "phishing"]
+
+
+def test_for_domains_handles_invalid_cached_json(conn):
+    conn.execute(
+        "INSERT INTO intel_lookups (kind, value, source, status, score, summary, detail,"
+        " checked_at) VALUES ('domain', 'bad.example', 'virustotal', 'clean', 0,"
+        " 'cached', 'not json', '2026-12-14T00:00:00+00:00')"
+    )
+
+    result = for_domains(conn, ["bad.example"])
+    assert "bad.example" in result
+    row = result["bad.example"]
+    assert row["status"] == "clean"
+    assert row["positives"] == 0
+    assert row["categories"] == []

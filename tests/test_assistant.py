@@ -255,6 +255,23 @@ def test_context_facts_for_a_timeline_finding(conn):
     assert facts["title"] == "Timeline finding"
 
 
+def test_answer_posture_caches(conn):
+    calls: list[str] = []
+    client = client_for(calls)
+    try:
+        first = assistant.answer_posture(
+            conn, "What is my biggest risk?", SETTINGS, client=client
+        )
+        second = assistant.answer_posture(
+            conn, "What is my biggest risk?", SETTINGS, client=client
+        )
+    finally:
+        client.close()
+    assert first["text"] == "Local test explanation."
+    assert second["cached"] is True
+    assert calls.count("/v1/chat/completions") == 1
+
+
 def test_context_facts_for_software_history(conn):
     conn.execute(
         "INSERT INTO software_updates (package_id, name, state, output, started_at, finished_at)"

@@ -73,6 +73,40 @@
   </div>
 </header>
 
+{% if ai_ready %}
+<section class="panel" id="ai-posture-panel">
+  <div class="panel-head">
+    <h2>Ask about this PC</h2>
+    <span class="muted small">grounded in local facts</span>
+  </div>
+  <div id="ai-posture-body">
+    <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
+      <input type="search" name="question" maxlength="300" required
+             placeholder="What is my biggest risk right now?" style="min-width:340px">
+      <button class="ghost small" type="submit">Ask locally</button>
+    </form>
+    <div class="ai-quick">
+      <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
+        <input type="hidden" name="question" value="What is my biggest risk right now, and what evidence supports that?">
+        <button class="ghost small" type="submit">Biggest risk</button>
+      </form>
+      <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
+        <input type="hidden" name="question" value="What changed in the last 24 hours, and which changes matter?">
+        <button class="ghost small" type="submit">What changed?</button>
+      </form>
+      <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
+        <input type="hidden" name="question" value="Which findings look related, and what should I review first?">
+        <button class="ghost small" type="submit">Related findings</button>
+      </form>
+      <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
+        <input type="hidden" name="question" value="How is my security posture, and which checks are failing?">
+        <button class="ghost small" type="submit">Security posture</button>
+      </form>
+    </div>
+  </div>
+</section>
+{% endif %}
+
 <section class="cards">
   <a class="card sev-high" href="/findings?severity=high">
     <span class="card-label">High</span>

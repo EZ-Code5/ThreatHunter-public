@@ -142,7 +142,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "ai_base_url": "",
     "ai_model": "",
     "ai_timeout_seconds": 120,
-    "ai_max_tokens": 800,
+    "ai_max_tokens": 6000,
 }
 
 
