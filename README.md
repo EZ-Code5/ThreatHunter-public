@@ -157,6 +157,7 @@ trade-off. Feed downloads are rate-limited per provider, and a 429 or 5xx is
 retried twice with exponential backoff (honouring `Retry-After` when sent), so a
 shared free-tier quota does not silently cost you a lookup. URLhaus adds active/recent
 hostnames from its small hostfile export, using the same abuse.ch key and a Settings toggle.
+OpenPhish adds public phishing hostnames, also toggleable; both store only hostnames.
 
 **YARA rules** (`/yara-rules`) - all 5,000+ Forge rules in one searchable, paginated table
 (rule name, namespace, tags, tag-derived ATT&CK techniques, match count, last match) with
@@ -211,7 +212,7 @@ shared addresses, so it starts at Low and only reaches Medium with a malware/C2 
 
 **Observed domains** (`/domains`) — the resolver-cache history the threat scan already
 collects, grouped by domain and sorted by first seen. Shows resolved IPs with their
-countries, matches against the local OTX/ThreatFox/Feodo/URLhaus indicators (parent domains
+countries, matches against the local OTX/ThreatFox/Feodo/URLhaus/OpenPhish indicators (parent domains
 included), and the cached OTX answer. Filters for 24 hours, 7 days, 30 days or all. This
 is local history, not a global passive-DNS service; when Windows has no resolver cache
 entries (common with DNS-over-HTTPS), the page says so. **Check VT** sends only that domain

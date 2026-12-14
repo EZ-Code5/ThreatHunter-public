@@ -16,6 +16,7 @@ from . import indicators as store
 from .base import utcnow
 from .feodo import FeodoTracker
 from .indicators import Indicator
+from .openphish import OpenPhish
 from .otx import AlienVaultOTX
 from .threatfox import ThreatFox
 from .urlhaus import URLhaus
@@ -55,6 +56,7 @@ def _providers(settings: dict) -> list[object]:
         ThreatFox(abuse_key),
         FeodoTracker(abuse_key),
         URLhaus(abuse_key, enabled=bool(settings.get("enable_urlhaus", True))),
+        OpenPhish(enabled=bool(settings.get("enable_openphish", True))),
     ]
 
 
@@ -108,7 +110,7 @@ def update_all(conn: sqlite3.Connection, *, settings: dict, progress=None) -> Fe
 
     for index, provider in enumerate(providers, start=1):
         name = getattr(provider, "name", type(provider).__name__)
-        kind = "abusech" if name in _ABUSECH_SOURCES else "otx"
+        kind = "abusech" if name in _ABUSECH_SOURCES else "phishing" if name == "openphish" else "otx"
         if progress is not None:
             progress(index, len(providers) + 1, f"Updating {name}")
 

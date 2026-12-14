@@ -67,10 +67,14 @@
         <input type="checkbox" name="enable_urlhaus" {% if settings['enable_urlhaus'] %}checked{% endif %}>
         Download URLhaus malware hostnames
       </label>
+      <label class="check">
+        <input type="checkbox" name="enable_openphish" {% if settings['enable_openphish'] %}checked{% endif %}>
+        Download OpenPhish phishing hostnames
+      </label>
       <span class="muted small">
-        Uses the abuse.ch key to read URLhaus's recent export. Only hostnames are stored, for
-        DNS-history matching; nothing is submitted. The feed is large, so turn it off if the
-        scheduled update is too slow.
+        Uses the abuse.ch key to read URLhaus's recent export and the public OpenPhish feed.
+        Only hostnames are stored, for DNS-history matching; nothing is submitted. The URLhaus
+        export is larger, so turn it off if the scheduled update is too slow.
       </span>
     </fieldset>
 

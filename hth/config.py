@@ -127,6 +127,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "enable_malwarebazaar": True,
     "enable_geoip": True,
     "enable_urlhaus": True,
+    "enable_openphish": True,
     "incident_expected_entities": [],
     # Phase 3: threat scan
     "scan_paths": [],
