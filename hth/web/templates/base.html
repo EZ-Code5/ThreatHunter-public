@@ -95,6 +95,8 @@
   </div>
 </div>
 
+{% include "partials/drawer.html" %}
+
 <div id="ai-progress" class="ai-progress" role="status" aria-live="polite">
   <span class="spinner" aria-hidden="true"></span> Asking local AI&hellip;
 </div>
@@ -106,6 +108,50 @@
   document.body.addEventListener('htmx:responseError', function (evt) {
     console.error('request failed', evt.detail);
   });
+
+  (function () {
+    function copyFallback(text) {
+      var area = document.createElement('textarea');
+      area.value = text;
+      area.setAttribute('readonly', 'readonly');
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+      area.remove();
+      return ok;
+    }
+    window.hthCopyAi = function (button) {
+      var box = button.closest('.ai-box');
+      if (!box) return;
+      var textNode = box.querySelector('.ai-text');
+      if (!textNode) return;
+      var text = textNode.textContent.trim();
+      var settled = false;
+      var old = button.textContent;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        button.textContent = ok ? 'Copied' : 'Copy failed';
+        setTimeout(function () { button.textContent = old; }, 1500);
+      }
+      var timer = setTimeout(function () { finish(copyFallback(text)); }, 700);
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          clearTimeout(timer);
+          finish(true);
+        }).catch(function () {
+          clearTimeout(timer);
+          finish(copyFallback(text));
+        });
+      } else {
+        clearTimeout(timer);
+        finish(copyFallback(text));
+      }
+    };
+  })();
 
   (function () {
     var aiProgress = document.getElementById('ai-progress');

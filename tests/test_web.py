@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 from hth import config, db
 from hth.app import create_app
+from hth.core import assistant
 from hth.core.findings import ingest
 from hth.core.incidents import build as build_incidents
 from hth.core.models import RawFinding
@@ -680,6 +683,8 @@ def test_incident_detail_page_and_expected_entity(authed):
     assert detail.status_code == 200
     assert "Incident timeline" in detail.text
     assert "audit: done" in detail.text
+    assert "What should I check first?" in detail.text
+    assert "Which evidence is weakest?" in detail.text
     entity = incident["shared"][0]
     ignored = authed.post(
         "/incidents/ignore", data={"entity": entity}, headers={"x-hth-csrf": CSRF}
@@ -725,6 +730,7 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
     assert "Ask local AI about this domain" in authed.get("/domains").text
     assert "Ask local AI about this package" in authed.get("/software").text
     assert "Ask local AI about this certificate" in authed.get("/certificates").text
+    assert "Ask local AI about this event" in authed.get("/timeline").text
     assert 'id="ai-progress"' in authed.get("/").text
 
 
@@ -747,6 +753,50 @@ def test_context_panels_offer_kind_specific_prompts(authed):
     assert "Who issued it?" in certificate
     software = authed.get("/ai/context/panel?kind=software&key=Test.App").text
     assert "Version and update" in software
+
+
+def test_slow_ai_answer_has_copy_and_spinner_contract(authed, monkeypatch):
+    with db.session() as conn:
+        seed_run_key_finding(conn)
+        finding_id = conn.execute(
+            "SELECT id FROM findings WHERE dedupe_key = 'attack-export-1'"
+        ).fetchone()["id"]
+        enable_local_ai(conn)
+
+    panel = authed.get(
+        f"/ai/context/panel?kind=timeline&key=finding:{finding_id}"
+    )
+    assert panel.status_code == 200
+    assert "What does it mean?" in panel.text
+    assert "What next?" in panel.text
+
+    def slow_answer(*args, **kwargs):
+        time.sleep(0.3)
+        return {
+            "ok": True,
+            "text": "Slow local answer.",
+            "model": "mock-qwen4",
+            "cached": False,
+            "created_at": None,
+        }
+
+    monkeypatch.setattr(assistant, "answer_question", slow_answer)
+    started = time.monotonic()
+    response = authed.post(
+        f"/findings/{finding_id}/ask",
+        data={"question": "Is this normal?"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    elapsed = time.monotonic() - started
+    assert response.status_code == 200
+    assert elapsed >= 0.25
+    assert "Slow local answer." in response.text
+    assert 'onclick="hthCopyAi(this)"' in response.text
+    home = authed.get("/").text
+    assert 'id="ai-progress"' in home
+    assert "Asking local AI" in home
+    assert "requestConfig.path" in home
+    assert "htmx:beforeRequest" in home
 
 
 def test_context_panel_and_ask_are_soft_when_ai_is_off(authed):

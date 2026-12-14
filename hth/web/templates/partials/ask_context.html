@@ -1,7 +1,7 @@
 <header class="page-head">
   <div>
     <h2>Ask local AI</h2>
-    <p class="muted">{{ kind|capitalize }} &middot; <span class="mono break">{{ key }}</span></p>
+    <p class="muted">{{ kind|capitalize }} &middot; <span class="mono break">{{ label or key }}</span></p>
   </div>
 </header>
 {% if ai_ready %}
@@ -44,6 +44,21 @@
       <input type="hidden" name="question"
              value="Does anything about this certificate or its trust record look unusual?">
       <button class="ghost small" type="submit">Anything unusual?</button>
+    </form>
+    {% elif kind == 'timeline' %}
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="What does this timeline event mean, and how does it relate to what happened around it?">
+      <button class="ghost small" type="submit">What does it mean?</button>
+    </form>
+    <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">
+      <input type="hidden" name="kind" value="{{ kind }}">
+      <input type="hidden" name="key" value="{{ key }}">
+      <input type="hidden" name="question"
+             value="What should I check next after this event, using only the local records?">
+      <button class="ghost small" type="submit">What next?</button>
     </form>
     {% else %}
     <form hx-post="/ai/context/ask" hx-target="#ai-context-answer" hx-swap="innerHTML">

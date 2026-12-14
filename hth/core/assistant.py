@@ -664,6 +664,85 @@ def context_facts(conn: sqlite3.Connection, kind: str, key: str) -> dict[str, An
             )
         ]
         return {"kind": "certificate", "thumbprint": value, "entries": rows}
+    if kind == "timeline":
+        event_kind, _, identifier = value.partition(":")
+        if not identifier:
+            raise ValueError("no timeline event")
+        if event_kind == "finding":
+            row = conn.execute(
+                "SELECT title, module, severity, status, description, evidence,"
+                " first_seen, last_seen FROM findings WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {
+                "kind": "timeline",
+                "event_kind": "finding",
+                "title": row["title"],
+                "severity": row["severity"],
+                "module": row["module"],
+                "status": row["status"],
+                "description": row["description"],
+                "evidence": _brief_evidence(row["evidence"], 1200),
+                "first_seen": row["first_seen"],
+                "last_seen": row["last_seen"],
+            }
+        if event_kind == "scan":
+            row = conn.execute(
+                "SELECT kind, state, started_at, finished_at, files_seen, files_scanned, error"
+                " FROM scan_runs WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "scan", **dict(row)}
+        if event_kind == "job":
+            row = conn.execute(
+                "SELECT kind, state, message, error, created_at, finished_at FROM jobs"
+                " WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "job", **dict(row)}
+        if event_kind == "cis":
+            row = conn.execute(
+                "SELECT checked_at, score, grade, passed, failed, unknown, total"
+                " FROM cis_history WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "cis", **dict(row)}
+        if event_kind == "action":
+            row = conn.execute(
+                "SELECT ts, kind, target, detail FROM actions WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "action", **dict(row)}
+        if event_kind == "watchlist":
+            row = conn.execute(
+                "SELECT kind, value, note, created_at, last_matched, match_count FROM watchlist"
+                " WHERE id = ?",
+                (identifier,),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "watchlist", **dict(row)}
+        if event_kind == "certificate":
+            store, _, thumbprint = identifier.partition("|")
+            row = conn.execute(
+                "SELECT store, subject, issuer, not_after, first_seen, last_seen, present"
+                " FROM certificates WHERE store = ? AND thumbprint = ? LIMIT 1",
+                (store, thumbprint),
+            ).fetchone()
+            if row is None:
+                raise ValueError("timeline event no longer exists")
+            return {"kind": "timeline", "event_kind": "certificate", **dict(row)}
+        raise ValueError("unknown timeline event kind")
     raise ValueError("unknown context kind")
 
 

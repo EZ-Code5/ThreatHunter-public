@@ -32,11 +32,20 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
         detail: str,
         href: str,
         tone: str = "info",
+        ref: str | None = None,
     ) -> None:
         if not ts or (cutoff is not None and ts < cutoff):
             return
         out.append(
-            {"ts": ts, "kind": kind, "title": title, "detail": detail, "href": href, "tone": tone}
+            {
+                "ts": ts,
+                "kind": kind,
+                "title": title,
+                "detail": detail,
+                "href": href,
+                "tone": tone,
+                "ref": ref,
+            }
         )
 
     for row in conn.execute(
@@ -50,6 +59,7 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             f"{row['module']} · {row['severity']} · {row['status']}",
             f"/findings?q={quote(str(row['title'])[:80])}",
             str(row["severity"]),
+            f"finding:{row['id']}",
         )
 
     for row in conn.execute(
@@ -62,10 +72,11 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             f"{int(row['files_seen'] or 0)} file(s) seen",
             "/threat-scan",
             "ok" if row["state"] == "done" else "warn",
+            f"scan:{row['id']}",
         )
 
     for row in conn.execute(
-        "SELECT checked_at, score, grade, passed, failed FROM cis_history"
+        "SELECT id, checked_at, score, grade, passed, failed FROM cis_history"
     ):
         add(
             str(row["checked_at"]),
@@ -74,9 +85,10 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             f"{row['passed']} pass · {row['failed']} fail",
             "/cis",
             "ok" if int(row["score"] or 0) >= 70 else "warn",
+            f"cis:{row['id']}",
         )
 
-    for row in conn.execute("SELECT ts, kind, target FROM actions"):
+    for row in conn.execute("SELECT id, ts, kind, target FROM actions"):
         add(
             str(row["ts"]),
             "action",
@@ -84,12 +96,14 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             str(row["target"]),
             "/audit",
             "info",
+            f"action:{row['id']}",
         )
 
     for row in conn.execute(
-        "SELECT store, subject, first_seen, last_seen, present FROM certificates"
+        "SELECT store, thumbprint, subject, first_seen, last_seen, present FROM certificates"
         " WHERE baseline = 0"
     ):
+        ref = f"certificate:{row['store']}|{row['thumbprint']}"
         if row["present"]:
             add(
                 str(row["first_seen"]),
@@ -98,6 +112,7 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
                 f"{row['store']}",
                 "/certificates",
                 "warn",
+                ref,
             )
         else:
             add(
@@ -107,10 +122,11 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
                 f"{row['store']}",
                 "/certificates",
                 "info",
+                ref,
             )
 
     for row in conn.execute(
-        "SELECT value, kind, note, last_matched, match_count FROM watchlist"
+        "SELECT id, value, kind, note, last_matched, match_count FROM watchlist"
         " WHERE last_matched IS NOT NULL AND match_count > 0"
     ):
         add(
@@ -121,6 +137,7 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             + (f" · {row['note']}" if row["note"] else ""),
             "/watchlist",
             "medium",
+            f"watchlist:{row['id']}",
         )
 
     for row in conn.execute(
@@ -134,6 +151,7 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
             str(row["message"] or ""),
             "/",
             "ok" if row["state"] == "done" else "warn",
+            f"job:{row['id']}",
         )
 
     out.sort(key=lambda item: item["ts"], reverse=True)

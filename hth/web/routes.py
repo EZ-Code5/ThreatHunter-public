@@ -734,15 +734,31 @@ def ask_triage_group(
 
 @router.get("/ai/context/panel", response_class=HTMLResponse)
 def ai_context_panel(request: Request, kind: str = "", key: str = "") -> HTMLResponse:
-    if kind not in {"domain", "software", "certificate"} or not key.strip():
+    if kind not in {"domain", "software", "certificate", "timeline"} or not key.strip():
         return HTMLResponse("Unknown context", status_code=400)
     with db.session() as conn:
         settings = config.all_settings(conn)
+        try:
+            facts = assistant.context_facts(conn, kind, key.strip())
+        except ValueError:
+            return HTMLResponse("Unknown context", status_code=400)
+    label = (
+        facts.get("title")
+        or facts.get("subject")
+        or facts.get("domain")
+        or facts.get("package")
+        or key.strip()
+    )
     templates = request.app.state.templates
     return templates.TemplateResponse(
         request,
         "partials/ask_context.html",
-        {"kind": kind, "key": key.strip(), "ai_ready": assistant.configured(settings)},
+        {
+            "kind": kind,
+            "key": key.strip(),
+            "label": label,
+            "ai_ready": assistant.configured(settings),
+        },
     )
 
 

@@ -1,5 +1,6 @@
 {% if result.ok %}
 <div class="ai-box">
+  {% include "partials/ai_copy.html" %}
   <div class="ai-meta">
     <span class="pill ok">local AI</span>
     <span class="mono small muted">{{ result.model }}</span>

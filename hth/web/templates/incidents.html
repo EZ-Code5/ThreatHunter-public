@@ -56,6 +56,16 @@
              value="Explain how these findings may be related and what to verify first, using only the evidence shown.">
       <button class="ghost small" type="submit">Explain incident locally</button>
     </form>
+    <form hx-post="/triage/ask" hx-target="#ai-group-answer-{{ incident['id'] }}" hx-swap="innerHTML">
+      <input type="hidden" name="ids" value="{{ incident['id_text'] }}">
+      <input type="hidden" name="question" value="What should I verify first for this incident, using only the evidence shown?">
+      <button class="ghost small" type="submit">What should I check first?</button>
+    </form>
+    <form hx-post="/triage/ask" hx-target="#ai-group-answer-{{ incident['id'] }}" hx-swap="innerHTML">
+      <input type="hidden" name="ids" value="{{ incident['id_text'] }}">
+      <input type="hidden" name="question" value="Which part of this incident has the weakest evidence, and what would strengthen it?">
+      <button class="ghost small" type="submit">Which evidence is weakest?</button>
+    </form>
   </div>
   {% endif %}
 </section>

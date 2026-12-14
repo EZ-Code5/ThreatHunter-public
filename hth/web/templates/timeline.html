@@ -59,7 +59,7 @@
 
 {% if rows %}
 <table class="grid">
-  <thead><tr><th>When</th><th>Kind</th><th>Event</th><th>Detail</th></tr></thead>
+  <thead><tr><th>When</th><th>Kind</th><th>Event</th><th>Detail</th><th></th></tr></thead>
   <tbody>
     {% for row in rows %}
     <tr>
@@ -67,6 +67,14 @@
       <td><span class="pill {% if row['tone'] == 'high' %}fail{% elif row['tone'] == 'medium' %}warn{% elif row['tone'] == 'ok' %}ok{% else %}idle{% endif %}">{{ row['kind'] }}</span></td>
       <td><a href="{{ row['href'] }}">{{ row['title'] }}</a></td>
       <td class="muted small">{{ row['detail'] }}</td>
+      <td>
+        {% if ai_ready and row['ref'] %}
+        <button class="ghost small ai-icon" type="button"
+                hx-get="/ai/context/panel?kind=timeline&amp;key={{ row['ref']|urlencode }}"
+                hx-target="#drawer-body" hx-swap="innerHTML" hx-on:click="hthOpenDrawer()"
+                title="Ask local AI about this event">&#10022; AI</button>
+        {% endif %}
+      </td>
     </tr>
     {% endfor %}
   </tbody>

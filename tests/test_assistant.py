@@ -246,3 +246,10 @@ def test_answer_context_caches_for_a_domain(conn):
 def test_answer_context_rejects_unknown_kind(conn):
     with pytest.raises(ValueError, match="unknown context"):
         assistant.answer_context(conn, "bogus", "x", "why?", SETTINGS)
+
+
+def test_context_facts_for_a_timeline_finding(conn):
+    finding_id = insert_finding(conn, "Timeline finding")
+    facts = assistant.context_facts(conn, "timeline", f"finding:{finding_id}")
+    assert facts["event_kind"] == "finding"
+    assert facts["title"] == "Timeline finding"

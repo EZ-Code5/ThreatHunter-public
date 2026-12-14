@@ -235,7 +235,8 @@ locally**, plus **Benign vs malicious**, **What to check next** and **Explain ma
 where a threat-scan finding has a rule. Each Findings row, event-log finding, YARA rule, domain,
 software package and certificate also has a small **AI** action that opens the same drawer, with a
 spinner while the request is in flight. Domain, certificate and software drawers add quick prompts
-such as **What do we know?**, **Who issued it?** and **Version and update**. Ask locally answers
+such as **What do we know?**, **Who issued it?** and **Version and update**; timeline events add
+**What does it mean?** and **What next?**, and every answer has **Copy**. Ask locally answers
 from that finding's
 evidence, guidance and up to five related open findings selected by local TF-IDF (no embeddings
 or network). Triage groups have **Explain group locally** and **Ask group locally**, and the
@@ -308,8 +309,8 @@ a colour.
 **Incidents** (`/incidents`) - open findings correlated by a shared path, hash, IP, domain,
 service, task or extension. Stock system paths, common host binaries and hash-only hubs are
 filtered out. Each incident has a merged oldest-first timeline of member findings plus scans, jobs,
-actions, certificate changes, CIS and watchlist events, an AI explanation, and an expected-key
-allowlist for benign shared entities.
+actions, certificate changes, CIS and watchlist events, an AI explanation with quick prompts, and
+an expected-key allowlist for benign shared entities.
 
 **Reversible hardening** (`/hardening`) - nine changes: disable LLMNR, AutoPlay/AutoRun,
 PowerShell script-block logging, SmartScreen, hide the last user, block anonymous
