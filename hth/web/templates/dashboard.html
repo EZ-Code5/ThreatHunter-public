@@ -207,6 +207,18 @@
       {% if restore.checked %}&middot; checked {{ restore.checked_at|age }}{% endif %}
     </span>
   </div>
+  <div class="card wide" id="patch-posture">
+    <span class="card-label">Patch posture</span>
+    <span class="card-value small" title="{{ patch.build.note }}">{{ patch.build.label }}</span>
+    <span class="card-sub">
+      Latest update: <span title="{{ patch['update'].note }}">{{ patch['update'].label }}</span>
+    </span>
+    <span class="card-sub">
+      Reboot: <span title="{{ patch.reboot.note }}">{{ patch.reboot.label }}</span> &middot;
+      Windows Update: <span title="{{ patch.service.note }}">{{ patch.service.label }}</span>
+      {% if patch.checked %}&middot; checked {{ patch.checked_at|age }}{% endif %}
+    </span>
+  </div>
   <div class="card wide">
     <span class="card-label">Last completed run</span>
     {% if last_job %}

@@ -95,7 +95,7 @@ without displaying keys; other feeds continue and cached indicators stay in plac
 
 1. Close the previous app after outstanding jobs finish. Start `run.bat` from the
    checkout you want to keep. First use upgrades the database to the current schema
-   (v36 at 1.47.0). It saves a pre-upgrade copy in
+   (v36 at 1.48.0). It saves a pre-upgrade copy in
    `%LOCALAPPDATA%\HomeThreatHunter\backups\db`. Keep the copy if you may need to return
    to an earlier version. Older code cannot open a newer schema.
 2. Open **Settings → Background runs** and select **Check Windows results**. For each
@@ -148,6 +148,11 @@ Restore is enabled in the registry, the VSS service state, shadow-copy storage u
 and the latest restore point. It is informational only: nothing is changed and no finding is
 raised. Shadow storage and restore points need administrator rights on Windows and show
 `unavailable` unelevated, while the registry and VSS values still appear.
+
+**Patch posture** (`patch_posture`) - a read-only dashboard tile showing the Windows
+build/display version, the latest installed update, pending-reboot flags and the
+Windows Update service state. It never runs Windows Update, changes a service or
+raises a finding; values Windows denies to a standard user show `unavailable`.
 
 **Persistence auditor** (`persistence`) - 600+ auto-start artefacts across 16
 locations, including **Print Monitors**, **LSA Security/Authentication/Notification
@@ -600,6 +605,10 @@ installed until phase 6 (and then only if you press the button).
   only a readable hive with no records is treated as empty. USB history runs separately.
 * **Shadow storage and restore points need admin.** The Restore health tile reports
   them as `unavailable` when unelevated instead of prompting for UAC.
+* **Patch posture is informational.** The tile reads the Windows build, installed
+  updates, pending-reboot flags and the Windows Update service state; it never runs
+  Windows Update or changes the service. Stale pending-file-rename entries can keep
+  showing a pending reboot until Windows clears them.
 * **Software updates are not undoable.** The Update buttons install the newer version with
   winget after a confirmation; they do not elevate, and an installer that needs admin will
   ask itself. A failed attempt is recorded in Recent update attempts, not retried. A batch

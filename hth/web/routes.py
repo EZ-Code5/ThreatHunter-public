@@ -36,6 +36,7 @@ from ..collectors import (
     forensics,
     listeners,
     network,
+    patch_posture,
     restore_health,
     software,
     software_uninstall,
@@ -268,6 +269,7 @@ def dashboard(request: Request) -> HTMLResponse:
         persistence_stats = persistence_collector.store.stats(conn)
         state_rows = _security_state(conn)
         restore = restore_health.summary(conn)
+        patch = patch_posture.summary(conn)
         failing = [row for row in state_rows if row["status"] in {"fail", "warn"}]
         total_findings = conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0]
         settings = config.all_settings(conn)
@@ -321,6 +323,7 @@ def dashboard(request: Request) -> HTMLResponse:
         persistence_stats=persistence_stats,
         state_rows=state_rows,
         restore=restore,
+        patch=patch,
         failing=failing,
         total_findings=total_findings,
         settings=settings,

@@ -817,6 +817,61 @@ def test_dashboard_shows_system_protection_tile(authed):
             conn.execute("DELETE FROM security_state WHERE area = 'restore_health'")
 
 
+def test_dashboard_shows_patch_posture_tile(authed):
+    from hth.collectors.common import upsert_state
+
+    with db.session() as conn:
+        upsert_state(
+            conn,
+            "windows_build",
+            "patch_posture",
+            "ok",
+            {
+                "product": "Windows 11 Pro",
+                "display": "26H2",
+                "build": 26300,
+                "ubr": 10251,
+                "note": "Windows 11 Pro 26H2 (build 26300.10251)",
+            },
+        )
+        upsert_state(
+            conn,
+            "latest_update",
+            "patch_posture",
+            "ok",
+            {
+                "id": "KB5143579",
+                "installed": "2026-12-12T00:00:00.0000000",
+                "description": "Security Update",
+                "note": "KB5143579 (Security Update) installed 12 Dec 2026",
+            },
+        )
+        upsert_state(
+            conn,
+            "pending_reboot",
+            "patch_posture",
+            "info",
+            {"pending": True, "reasons": ["Pending file renames"], "note": "Pending reboot (Pending file renames)"},
+        )
+        upsert_state(
+            conn,
+            "windows_update_service",
+            "patch_posture",
+            "unavailable",
+            {"note": "needs administrator rights (access denied)"},
+        )
+    try:
+        body = authed.get("/").text
+        assert "Patch posture" in body
+        assert "Windows 11 Pro 26H2 (26300.10251)" in body
+        assert "KB5143579 (12 Dec 2026)" in body
+        assert "Pending (Pending file renames)" in body
+        assert "needs administrator rights (access denied)" in body
+    finally:
+        with db.session() as conn:
+            conn.execute("DELETE FROM security_state WHERE area = 'patch_posture'")
+
+
 def test_domain_reputation_route_is_soft_without_a_key(authed, monkeypatch):
     monkeypatch.setattr("hth.web.routes.secrets.get_secret", lambda name: None)
     response = authed.post(
