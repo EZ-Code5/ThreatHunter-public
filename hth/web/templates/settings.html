@@ -181,15 +181,18 @@
 <section class="panel">
   <div class="panel-head">
     <h2>Background runs</h2>
+    <button class="ghost small" type="button" hx-get="/settings/schedule/status"
+            hx-target="#windows-task-status" hx-disabled-elt="this">Check Windows results</button>
     <span class="muted small">notifications: {{ 'available' if toast_ready else 'unavailable' }}</span>
   </div>
+  <div id="windows-task-status" aria-live="polite"></div>
   <p class="muted small" style="margin:0 0 10px">
     Three per-user tasks under <code>\HomeThreatHunter\</code>. Each can be enabled on its own
     and re-timed here; changes recreate only that task. No administrator rights are needed.
   </p>
   <table class="grid">
     <thead>
-      <tr><th>Task</th><th>State</th><th>Schedule</th><th>Last run</th><th></th></tr>
+      <tr><th>Task</th><th>Registration</th><th>Schedule</th><th>Scheduled activity</th><th></th></tr>
     </thead>
     <tbody>
       {% for task in schedule_tasks %}
@@ -200,7 +203,10 @@
           <div class="mono small muted">{{ task['full_name'] }}</div>
         </td>
         <td>
-          {% if task['installed'] %}
+          {% if task['needs_repair'] %}
+          <span class="pill warn">Old launcher</span>
+          <div class="muted small">Repair registers the schedule shown here.</div>
+          {% elif task['installed'] %}
           <span class="pill ok">enabled</span>
           {% else %}
           <span class="pill idle">disabled</span>
@@ -212,7 +218,7 @@
           <form class="inline-form" hx-post="/settings/schedule/task/save" hx-swap="none">
             <input type="hidden" name="kind" value="{{ task['kind'] }}">
             <input type="time" name="time" value="{{ time_value }}" required>
-            <button class="ghost small" type="submit">Save time</button>
+            <button class="ghost small" type="submit">{{ 'Repair launcher' if task.needs_repair else 'Save time' }}</button>
           </form>
           <div class="muted small" style="margin-top:4px">{{ task['schedule'] }}</div>
           {% else %}
@@ -226,13 +232,19 @@
               {% endfor %}
             </select>
             <input type="time" name="start" value="{{ task['feed_start'] }}" required>
-            <button class="ghost small" type="submit">Save</button>
+            <button class="ghost small" type="submit">{{ 'Repair launcher' if task.needs_repair else 'Save' }}</button>
           </form>
           <div class="muted small" style="margin-top:4px">{{ task['schedule'] }}</div>
           {% endif %}
         </td>
         <td class="muted small nowrap">
-          {{ task['last_run']|age if task['last_run'] else 'never' }}
+          {% if task.attempt %}
+          {{ task.attempt.state }} &middot; {{ task.attempt.created_at|age }}
+          {% if task.attempt.state in ['partial', 'failed'] %}
+          <div>{{ task.attempt.error or task.attempt.message }}</div>
+          {% endif %}
+          {% else %}No recorded attempt{% endif %}
+          <div>Last success &middot; {{ task.last_run|age if task.last_run else 'none recorded' }}</div>
         </td>
         <td>
           <form hx-post="/settings/schedule/task/toggle" hx-swap="none">
@@ -251,11 +263,14 @@
     <form hx-post="/settings/schedule" hx-swap="none">
       <input type="hidden" name="enable" value="{{ '0' if schedule_installed else '1' }}">
       <button class="ghost small" type="submit">
-        {{ 'Remove both tasks' if schedule_installed else 'Install both tasks' }}
+        {{ 'Remove all tasks' if schedule_installed else 'Install all tasks' }}
       </button>
     </form>
     <span class="muted small">
-      Time changes are applied by recreating that task; it is recorded in the audit log and
+      Leave both scan tasks disabled for manual scans. Feed updates can run independently
+      and catch up after a missed start. Activity shows scheduled jobs during the retention window.
+      Windows Task Scheduler records earlier startup failures.
+      A time change recreates the task, is recorded in the audit log and
       can be reverted there. The quick scan task refreshes the file/YARA/IOC and DNS snapshot;
       the nightly audit does not run the threat scan.
     </span>
@@ -305,6 +320,8 @@
     evidence, scans or database. Import is merge-only by default: matching settings are
     overwritten, entries are added, and triage decisions apply only to findings that already
     exist here. Tick “replace” to clear existing settings, allow-list and watchlist first.
+    Automatic closures and older resolutions of unknown origin stay out of new exports.
+    Import skips resolutions from version 1 bundles because their origin is unknown.
   </p>
   <div class="form-actions" style="display:flex; gap:12px; align-items:center; flex-wrap:wrap">
     <a class="button ghost" href="/settings/export">Download JSON</a>

@@ -1,11 +1,12 @@
 """Scheduled tasks: register, inspect and adjust the app's own background runs.
 
-Two tasks, both under a dedicated folder so they are easy to find and to remove:
+Three tasks under a dedicated folder so they are easy to find and to remove:
 
-    \\HomeThreatHunter\\Nightly audit   daily at HH:MM   hth.cli audit
-    \\HomeThreatHunter\\Feed update     every N hours    hth.cli feeds
+    Nightly audit       daily at HH:MM
+    Quick threat scan   daily at HH:MM
+    Feed update         every N hours
 
-Only ``schtasks`` is used, so no admin rights and no PowerShell policy changes.
+Registration uses ``schtasks``. The optional Windows status check reads only our tasks.
 Each task is created, disabled, re-timed and removed on its own; removal deletes
 exactly its own task name.
 """
@@ -13,13 +14,12 @@ exactly its own task name.
 from __future__ import annotations
 
 import re
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from ..core.findings import utcnow
-from ..core.winapi.runner import run_command
+from ..core.winapi.runner import run_command, run_powershell_json
+from .launcher import command_prefix
 
 FOLDER = "\\HomeThreatHunter\\"
 
@@ -56,7 +56,7 @@ class TaskSpec:
 
 
 def specs(settings: dict[str, Any] | None = None) -> tuple[TaskSpec, ...]:
-    """The two definitions, built from the current schedule settings."""
+    """Build definitions from the current schedule settings."""
     values = settings or {}
     audit_time = _valid_time(str(values.get("schedule_audit_time") or ""), DEFAULT_AUDIT_TIME)
     scan_time = _valid_time(str(values.get("schedule_scan_time") or ""), DEFAULT_SCAN_TIME)
@@ -122,15 +122,9 @@ def is_valid_interval(value: Any) -> bool:
 SPECS: tuple[TaskSpec, ...] = specs({})
 
 
-def _interpreter() -> str:
-    executable = Path(sys.executable)
-    windowless = executable.with_name("pythonw.exe")
-    return str(windowless if windowless.exists() else executable)
-
-
 def build_command(spec: TaskSpec) -> str:
     """Full command line the task runs (windowless so no console flashes)."""
-    return f'"{_interpreter()}" -m hth.cli ' + " ".join(spec.args)
+    return f"{command_prefix()} scheduled " + " ".join(spec.args)
 
 
 def _create_args(spec: TaskSpec) -> list[str]:
@@ -151,6 +145,29 @@ def _record(conn: Any, spec: TaskSpec) -> None:
     )
 
 
+def enable_catch_up(spec: TaskSpec) -> bool:
+    """Keep the user's triggers and limited account. Verify the setting after updating."""
+    if spec.kind != "feeds" or spec.name != "Feed update":
+        raise ValueError("Only the feed task supports catch-up")
+    script = r"""
+        $ErrorActionPreference = 'Stop'
+        $name = '__TASK__'
+        $task = Get-ScheduledTask -TaskPath '\HomeThreatHunter\' -TaskName $name
+        $settings = $task.Settings
+        $settings.StartWhenAvailable = $true
+        $settings.MultipleInstances = 'IgnoreNew'
+        Set-ScheduledTask -TaskPath $task.TaskPath -TaskName $name -Settings $settings | Out-Null
+        $saved = Get-ScheduledTask -TaskPath '\HomeThreatHunter\' -TaskName $name
+        if ($saved.Settings.StartWhenAvailable -and $saved.Settings.MultipleInstances -eq 'IgnoreNew') {
+            Write-Output 'SUCCESS'
+        }
+    """.replace("__TASK__", spec.name)
+    result = run_command(
+        ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], timeout=30
+    )
+    return bool(result and result.strip().startswith("SUCCESS"))
+
+
 def create_one(conn: Any, spec: TaskSpec) -> tuple[bool, str | None]:
     """Create or replace one task. Returns ``(ok, error)``."""
     output = run_command(_create_args(spec), timeout=30)
@@ -159,6 +176,8 @@ def create_one(conn: Any, spec: TaskSpec) -> tuple[bool, str | None]:
     if "SUCCESS" not in output.upper() and "成功" not in output:
         return False, f"{spec.name}: {output.strip()[:160]}"
     _record(conn, spec)
+    if spec.kind == "feeds" and not enable_catch_up(spec):
+        return False, f"{spec.name} registered but Windows could not verify missed-start recovery"
     return True, None
 
 
@@ -178,7 +197,7 @@ def remove_one(conn: Any, spec: TaskSpec) -> tuple[bool, str | None]:
 def create_all(
     conn: Any, settings: dict[str, Any] | None = None
 ) -> tuple[list[str], list[str]]:
-    """Create both tasks. Returns ``(created, errors)``."""
+    """Create all tasks. Returns ``(created, errors)``."""
     created: list[str] = []
     errors: list[str] = []
     for spec in specs(settings):
@@ -193,7 +212,7 @@ def create_all(
 def remove_all(
     conn: Any, settings: dict[str, Any] | None = None
 ) -> tuple[list[str], list[str]]:
-    """Delete both tasks. Returns ``(removed, errors)``."""
+    """Delete all tasks. Returns ``(removed, errors)``."""
     removed: list[str] = []
     errors: list[str] = []
     for spec in specs(settings):
@@ -222,13 +241,62 @@ def installed_kinds(conn: Any) -> set[str]:
     }
 
 
+def windows_status() -> list[dict[str, str]] | None:
+    """Read Windows' last result on demand, even when the app never started."""
+    payload = run_powershell_json(r"""
+        $tasks = @(Get-ScheduledTask -TaskPath '\HomeThreatHunter\' |
+            Where-Object { $_.TaskName -in @('Nightly audit','Quick threat scan','Feed update') } |
+            ForEach-Object {
+                $info = Get-ScheduledTaskInfo -InputObject $_
+                [pscustomobject]@{
+                    name = $_.TaskName
+                    state = $_.State.ToString()
+                    result = $info.LastTaskResult
+                    recovery = [bool]$_.Settings.StartWhenAvailable
+                    missed = $info.NumberOfMissedRuns
+                    last = $info.LastRunTime.ToUniversalTime().ToString('o')
+                }
+            })
+        @{tasks=$tasks} | ConvertTo-Json -Compress -Depth 3
+    """, timeout=15)
+    if not isinstance(payload, dict) or not isinstance(payload.get("tasks"), list):
+        return None
+    known = {spec.name for spec in SPECS}
+    results = []
+    for task in payload["tasks"]:
+        if not isinstance(task, dict) or task.get("name") not in known:
+            continue
+        if not isinstance(task.get("result"), int):
+            continue
+        code = task["result"] & 0xFFFFFFFF
+        label = {
+            0: "exit 0",
+            3: "partial coverage",
+            0x41301: "running",
+            0x41303: "has not run",
+            0x800710E0: "request refused",
+        }.get(code, "check Task Scheduler history")
+        results.append({
+            "name": task["name"], "state": str(task.get("state") or "unknown"),
+            "result": f"{label} (0x{code:08X})",
+            "recovery": "on" if task.get("recovery") else "off",
+            "missed": str(task.get("missed", "unknown")),
+            "last": "" if code == 0x41303 else str(task.get("last") or ""),
+        })
+    return results
+
+
 def rows(conn: Any, settings: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Everything the Settings page needs, one entry per task."""
-    active = installed_kinds(conn)
+    active = {row["kind"]: row["command"] for row in installed(conn)}
     out: list[dict[str, Any]] = []
     for spec in specs(settings):
+        attempt = conn.execute(
+            "SELECT created_at, state, message, error FROM jobs WHERE kind = ? AND scheduled = 1"
+            " ORDER BY id DESC LIMIT 1", (spec.kind,),
+        ).fetchone()
         last = conn.execute(
-            "SELECT finished_at, state FROM jobs WHERE kind = ? AND state = 'done'"
+            "SELECT finished_at FROM jobs WHERE kind = ? AND scheduled = 1 AND state = 'done'"
             " ORDER BY id DESC LIMIT 1",
             (spec.kind,),
         ).fetchone()
@@ -241,6 +309,8 @@ def rows(conn: Any, settings: dict[str, Any] | None = None) -> list[dict[str, An
                 "command": build_command(spec),
                 "schedule": spec.schedule_text,
                 "installed": spec.kind in active,
+                "needs_repair": spec.kind in active and active[spec.kind] != build_command(spec),
+                "attempt": attempt,
                 "audit_time": (spec.schedule.get("st") or [DEFAULT_AUDIT_TIME])[0]
                 if spec.kind == "audit"
                 else None,
@@ -292,11 +362,10 @@ def update_schedule(
 ) -> tuple[dict[str, Any], str | None]:
     """Return updated settings and recreate the task when installed.
 
-    The caller stores the returned settings. If recreation fails, the old task is
-    put back and the original settings are returned.
+    Use schtasks /create /f in place. Never remove the old registration first.
     """
     updated = dict(settings)
-    old_spec = find_spec(kind, settings)
+    find_spec(kind, settings)
     if kind == "audit":
         candidate = _valid_time(
             time or str(updated.get("schedule_audit_time") or ""), DEFAULT_AUDIT_TIME
@@ -320,11 +389,8 @@ def update_schedule(
         return updated, None
 
     new_spec = find_spec(kind, updated)
-    remove_one(conn, old_spec)
     ok, error = create_one(conn, new_spec)
     if not ok:
-        # Put the previous definition back rather than leaving no task behind.
-        create_one(conn, old_spec)
         return dict(settings), error
     return updated, None
 

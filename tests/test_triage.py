@@ -74,6 +74,21 @@ def test_groups_are_ordered_worst_first(conn):
     assert groups[0]["module"] == "network"
 
 
+def test_review_includes_all_groups_and_each_affected_title(conn):
+    from hth.core.models import RawFinding
+
+    items = [RawFinding("demo", f"Single {i}") for i in range(61)]
+    items.extend(RawFinding("demo", f"Member: {i} || example") for i in range(8))
+    findings_engine.ingest(conn, items)
+    groups = findings_engine.triage_groups(conn)
+    assert len(groups) == 62
+    group = next(g for g in groups if g["count"] == 8)
+    assert len(group["titles"]) == 8 and "Member: 7 || example" in group["titles"]
+    assert len(findings_engine.triage_groups(conn, limit=3)) == 3
+    findings_engine.set_status(conn, group["ids"][0], "resolved")
+    assert findings_engine.set_status_many(conn, group["ids"], "acknowledged") == 7
+
+
 def test_title_prefixes_group_rows_without_guidance(conn):
     now = stamp()
     for title in ("New device on the network: 10.0.0.5", "New device on the network: 10.0.0.6"):

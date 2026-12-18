@@ -79,6 +79,36 @@ powershell -ExecutionPolicy Bypass -File .\scripts\create_shortcut.ps1
 It creates **Home Threat Hunter.lnk**, pointing at `run.bat` with the minimized console and
 the dashboard opening in your browser.
 
+### Manual scans and automatic feeds
+
+Under **Settings → Background runs**, leave Nightly audit and Quick threat scan
+disabled to run scans manually. Use **Run full audit** on the dashboard or **Quick scan**
+under Threat scan when ready. **Update domains** works independently.
+
+Enable **Feed update** on its own for automatic intelligence downloads. This task
+can catch up after a missed start. Check **Windows results** for the missed count,
+catch-up setting and last exit code. URLhaus retries temporary connection failures.
+Feed errors distinguish transport, authentication, HTTP status and invalid data
+without displaying keys; other feeds continue and cached indicators stay in place.
+
+### Upgrading from 1.37.0 or earlier
+
+1. Close the previous app after outstanding jobs finish. Start `run.bat` from the
+   checkout you want to keep. First use upgrades the database to the current schema
+   (v36 at 1.46.0). It saves a pre-upgrade copy in
+   `%LOCALAPPDATA%\HomeThreatHunter\backups\db`. Keep the copy if you may need to return
+   to an earlier version. Older code cannot open a newer schema.
+2. Open **Settings → Background runs** and select **Check Windows results**. For each
+   **Old launcher** entry, review the time and interval, then choose **Repair launcher**.
+   This replaces just that registration using the displayed schedule. It points Windows
+   at the checkout's absolute `run_hth.py` path. Repeat after moving the checkout.
+3. After the next scheduled time, compare **Check Windows results** with the recorded
+   attempt and last success. Windows can refuse a start before Python runs. Check Task
+   Scheduler history, sign-in and power conditions if there is no matching app attempt.
+   A manual run does not prove that the timer worked.
+4. If the Explorer right-click integration was installed by an older release, remove it
+   and add it again under **Settings → Right-click menu** to refresh its command.
+
 ### First run
 
 1. Open **Setup** for a checklist that is built from this PC's database, not from the
@@ -157,7 +187,7 @@ trade-off. Feed downloads are rate-limited per provider, and a 429 or 5xx is
 retried twice with exponential backoff (honouring `Retry-After` when sent), so a
 shared free-tier quota does not silently cost you a lookup. URLhaus adds active/recent
 hostnames from its small hostfile export, using the same abuse.ch key and a Settings toggle.
-OpenPhish adds public phishing hostnames, also toggleable; both store only hostnames.
+OpenPhish stores public phishing URLs and separate host context. URLhaus supplies hostnames.
 
 **YARA rules** (`/yara-rules`) - all 5,000+ Forge rules in one searchable, paginated table
 (rule name, namespace, tags, tag-derived ATT&CK techniques, match count, last match) with
@@ -210,14 +240,72 @@ answer is cached per entity (a day for hits, a week for clean results) and shown
 `clean` or `N pulses`. A hit is a lead, not a verdict: community pulses include junk and
 shared addresses, so it starts at Low and only reaches Medium with a malware/C2 tag.
 
-**Observed domains** (`/domains`) — the resolver-cache history the threat scan already
-collects, grouped by domain and sorted by first seen. Shows resolved IPs with their
-countries, matches against the local OTX/ThreatFox/Feodo/URLhaus/OpenPhish indicators (parent domains
-included), and the cached OTX answer. Filters for 24 hours, 7 days, 30 days or all. This
-is local history, not a global passive-DNS service; when Windows has no resolver cache
-entries (common with DNS-over-HTTPS), the page says so. **Check VT** sends only that domain
-name to VirusTotal on click, caches the verdict, and shows positives/total, categories and check
-time; **Talos** opens a manual reputation lookup in a new tab.
+**Observed domains** (`/domains`) shows DNS names collected on this PC. Choose
+**Update domains** to read the Windows resolver cache and check names against local
+indicators and the watchlist. No full scan runs. The page
+refreshes automatically, keeping the selected time window and filter. Choose **All**
+to include older names.
+
+**Update domains** also asks Windows to check the digital signatures of executable
+files at previously recorded requester paths, even if the DNS cache is empty.
+The last recorded app shows the verdict and available publisher. Click the app
+for the check time and signatures for other apps querying the same domain.
+Unsigned, invalid, untrusted and unavailable are separate outcomes. Windows
+checks the current file. A signature alone cannot establish safety or prove which
+file version ran earlier. No file is uploaded.
+
+If the original path is gone, the history shows **Original file missing** and may add
+a separately verified installed copy when Windows confirms the same package identity
+or the Office ClickToRun service update. That copy is evidence about a different file,
+with its own check time. Sysmon Event 22 entries without a usable path are kept as
+**Unidentified process** and are not signature-checked.
+
+**Package verified** means Windows confirmed an eligible Store or system package
+and the current file matched its signed block map. The history shows the package
+identity and publisher separately from the executable's own signature. This fallback
+applies only to unsigned files in standard WindowsApps locations, registered to the
+worker's user. Invalid and untrusted file signatures retain their original verdicts.
+**Package file mismatch** means the bytes differ from the signed record.
+**Package unverified** means there was insufficient evidence to verify coverage.
+Click **Update domains** to refresh saved requesters even with an empty DNS cache.
+
+Each update checks up to 256 distinct paths, prioritizing unchecked and older
+results. Only ordinary files on fixed local drives qualify. Missing, inaccessible,
+linked, changed or unsupported paths can show Unavailable. Signature records
+expire with the last retained request for each path.
+
+For application details, select **Include Sysmon** and click **Update domains**.
+Approve the Windows prompt for the DNS worker. The app reads up to 5,000 Sysmon
+event 22 records from the last 24 hours and up to 5,000 DNS cache records.
+Each name counts once per update. The time filter uses its latest observation.
+Search for a specific domain if it falls outside the 200 displayed rows.
+
+**Last recorded app** shows the latest available requester and its query time.
+Click the executable name to see all retained queries, including other applications,
+full paths and Pacific timestamps with seconds. Previously imported events are
+deduplicated. Request details are local and use the telemetry retention limit
+of 30 days or the shorter configured retention. The cache has no requester
+information. **Not recorded** means no usable app and time were saved.
+First and last seen are collection times, separate from the actual query times.
+
+An empty read preserves earlier history. If a source is
+unavailable, the result explains which one and keeps data from the other source.
+
+The last completed DNS check includes standalone updates and successful threat scans,
+including the scan inside Refresh & scan. The scheduled quick scan also collects DNS.
+The nightly audit and feed update do not collect local DNS history.
+
+The list includes addresses, countries and local indicator matches. **Check with OTX**
+sends the listed names to OTX. **Check VT** sends the selected name to VirusTotal.
+Click or right-click a name and select **Check Cisco Talos** or **Check VirusTotal**.
+The chosen service receives the domain in a new browser tab. These links open reputation
+reports without an app API key. Opening the menu alone sends nothing.
+
+**URL evidence** means a feed reported a URL on this host. DNS cannot establish a
+visit to that path. A URL alone never generates a domain finding or implicates child
+domains. Direct domain indicators and watchlist matches still use their own rules.
+The app does not collect browser history. Older URL records may have lost path case
+and older OpenPhish records have only a hostname until the next matching feed import.
 
 Safety rails: only RFC1918 ranges, never larger than a /24, carrier-grade NAT
 (Tailscale) refused, virtual/VPN adapters skipped, and **every scan requires a
@@ -267,7 +355,9 @@ events (log cleared, service install, account created, admin group change, task
 create/delete, failed-logon bursts), **process-creation command-line hunting on 4688**
 (vssadmin shadow deletion, bcdedit tampering, encoded PowerShell and the rest of the
 LOLBin set), Amcache execution history, and USB storage history. No Hayabusa, no
-external rule engine.
+external rule engine. **Collect execution history** marks the job partial with the
+reason when Amcache is unavailable; a readable hive with no records shows a separate
+empty result, and USB history is kept either way.
 
 **Sysmon is optional and not required.** If it is installed, the event-log collector detects the
 service and reports which event IDs are present. Event 1 adds two process-creation checks
@@ -283,6 +373,12 @@ each can be enabled or disabled on its own, the two daily times can be changed, 
 interval and start time can be changed. Re-timing recreates only that task and is recorded
 in the audit log. The quick scan is the task that refreshes the DNS snapshot behind Observed
 domains; the nightly audit does not run the threat scan.
+
+The dashboard shows the last complete audit and the latest attempt separately. A completed
+audit within **Refresh & scan** counts even if a later stage fails. **Partial** means some
+checks were unavailable or failed. Open the coverage details to see which checks ran.
+The app keeps completed results. A scheduled partial run returns code 3 to Windows.
+Settings distinguishes scheduled attempts from the most recent successful scheduled run.
 
 **CIS Windows 11 baseline** (`cis`) - 63 standalone L1-aligned checks (account policy,
 local security options, administrative templates, Defender, network exposure, audit
@@ -305,11 +401,21 @@ box. Linked from every guidance block.
 
 **Since yesterday** — a dashboard strip and a completion toast summarising new
 findings, auto-starts, devices, listening sockets, outbound destinations and
-first-seen domains from the last 24 hours. A scheduled audit ending with nothing
-urgent still says what changed.
+first-seen domains from the last 24 hours. **New (24h)** includes findings first seen
+in that window and still awaiting review. Older open findings seen in the window are
+counted separately as reopened or seen again. **What changed?** uses the same digest.
+An acknowledged finding still counts as open. Only new findings enter the review queue.
+
+Feed health shows how many sources were current at the last check. A failed update or
+a last success over 24 hours ago flags that source even if another feed just updated.
+Disabled sources are excluded after the next update. Repeated downloads and changes to
+network-only indicators leave the file cache in place. Changed file hashes, file watches
+and YARA rule settings trigger reinspection on the next applicable scan.
 
 **Triage inbox** (`/triage`) - new findings grouped by module and reason, so the
-ten "new device" rows are one decision. Bulk Acknowledge / False positive /
+ten "new device" rows are one decision. Expand a group to see all affected titles.
+Bulk false positives change status only. To add an allow-list entry, review the
+individual finding. Bulk Acknowledge / False positive /
 Resolve, checkboxes for cross-group batches, and J/K/A/F/R shortcuts. Data tables
 sort when you click a column heading, and severity chips carry an icon as well as
 a colour.
@@ -346,7 +452,10 @@ jobs and watchlist hits into one reverse-chronological view. **Unusual activity*
 counts that are at least 3 and twice the previous week's mean, and the local model can explain
 the deltas. **Settings → Backup and restore**
 downloads a JSON bundle of settings, allow-list, watchlist and triage decisions; import offers
-merge or replace and excludes Credential Manager secrets. File-association commands are
+merge or replace and excludes Credential Manager secrets. Format 2 exports human decisions,
+excluding automatic closures and older resolutions of uncertain origin. Import reports
+skipped format 1 resolutions and leaves the local decision in place. The bundle contains
+no scan history. File-association commands are
 baselined separately, so a later change to a user-writable target is medium.
 
 **The interface is a dark SOC console** — near-black surfaces, cyan accents, a sensor
@@ -364,13 +473,17 @@ happens at render time.
 **Findings** - searchable (title, description, evidence), filterable by severity,
 module, status and a seen-within window (24 h, 7, 30 or 90 days), tagged with MITRE ATT&CK
 techniques where the mapping is certain, and each one carries a *what it is / why / how to fix*
-block. A state check that comes back clean resolves its own finding; it reopens if the problem
-returns, and a user's triage decision is never reopened. The current view exports to CSV or JSON
+block. An acknowledgement covers the current occurrence. When a complete state or software
+check confirms the problem is gone, a later recurrence returns to the queue. Manual resolutions
+and false positives persist. The current view exports to CSV or JSON
 from the same page.
 
 **Scan detail** — each scan run has its own page: what it inspected, what it skipped,
 what was unavailable (for example an empty DNS cache), which findings it raised, and
-which files matched YARA. Progress is shown as a 0-100% bar while a scan runs.
+which files matched YARA. Each run saves its own evidence, even for an existing inbox item.
+The file table shows up to 25 matches and a separate total. Older runs show **Incomplete
+history** where earlier evidence cannot be reconstructed. Run details expire with their
+scan, after 30 days or the configured retention period if shorter.
 
 **Drift detection** — every posture check stores its previous status. A setting that
 moves from `ok` to `warn`/`fail` raises a finding, because that is exactly what
@@ -476,8 +589,9 @@ installed until phase 6 (and then only if you press the button).
   Threat scan page says so.
 * **Network scanning needs your confirmation every time** and refuses anything wider
   than a /24. Virtual/VPN adapters and carrier-grade NAT (Tailscale) are skipped.
-* **Amcache needs administrator rights.** Unelevated, the forensics job reports it as
-  unavailable and still collects USB history.
+* **Amcache needs administrator rights and the optional `regipy` parser.** A missing
+  parser or unreadable hive is reported as unavailable and marks the job partial;
+  only a readable hive with no records is treated as empty. USB history runs separately.
 * **Software updates are not undoable.** The Update buttons install the newer version with
   winget after a confirmation; they do not elevate, and an installer that needs admin will
   ask itself. A failed attempt is recorded in Recent update attempts, not retried. A batch
@@ -490,19 +604,17 @@ installed until phase 6 (and then only if you press the button).
 * **OTX pulses are community data.** A hit is a lead: shared, sinkholed and stale
   addresses appear, and pulse names are sometimes junk. The summary starts at Low and
   only rises with a malware/C2 tag; triage it like any other finding.
-* **Observed domains depends on the Windows resolver cache.** With DNS-over-HTTPS the
-  cache can be empty even while you browse, and the page will say so. The history is
-  local to this PC, not a passive-DNS feed.
+* **Observed domains has gaps.** The Windows resolver cache can be empty. If Sysmon DNS
+  logging is absent or inaccessible, names missing from that cache will be absent from
+  the scan. Previously collected names can remain in history.
 * **Hardening needs UAC.** The server stays unelevated; a change runs in a short-lived
   elevated worker. If the prompt is cancelled nothing happens. The page writes a JSON
   backup first, but if Windows itself is damaged, restoring still requires approval.
 * **The digest counts first-seen rows.** The first listener or device inventory will
   appear as "new" in the first 24 hours; that is the baseline, not a change.
 * **No browser URLs, no real-time DNS.** The app never reads browsing history, page URLs,
-  cookies, TLS SNI or network packets. The DNS view is a snapshot of the Windows resolver
-  cache taken during a manual threat scan; it is empty when the cache is empty (common with
-  DNS-over-HTTPS). The scheduled audit does **not** run the file/YARA threat scan or the DNS
-  phase; those stay manual.
+  cookies, TLS SNI or network packets. DNS observations are snapshots taken during
+  **Update domains** and manual or scheduled threat scans.
 * **Prefetch and ShimCache are not implemented.** Both need per-build binary parsers;
   a half-working parser would be worse than saying so.
 * **Vendor names need a one-click download** (`Update vendor data`), which now also

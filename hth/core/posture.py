@@ -7,15 +7,14 @@ changes a finding; every number here comes from an existing local table.
 from __future__ import annotations
 
 import sqlite3
-from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from . import anomaly, findings, incidents
+from . import anomaly, audits, digest, findings, incidents
 
 
 def facts(conn: sqlite3.Connection) -> dict[str, Any]:
-    counts = findings.severity_counts(conn)
-    open_total = sum(counts.values())
+    review = findings.review_counts(conn)
+    changes = digest.build(conn)
     groups = [
         {
             "title": group["title"],
@@ -30,9 +29,13 @@ def facts(conn: sqlite3.Connection) -> dict[str, Any]:
             "title": row["title"],
             "severity": row["severity"],
             "module": row["module"],
+            "first_seen": row["first_seen"],
+            "last_seen": row["last_seen"],
+            "reopened_at": row["reopened_at"],
+            "status": row["status"],
         }
         for row in conn.execute(
-            "SELECT title, severity, module FROM findings"
+            "SELECT title, severity, module, first_seen, last_seen, reopened_at, status FROM findings"
             " WHERE status NOT IN ('resolved', 'false_positive')"
             " ORDER BY last_seen DESC, id DESC LIMIT 5"
         )
@@ -52,10 +55,8 @@ def facts(conn: sqlite3.Connection) -> dict[str, Any]:
     last_scan = conn.execute(
         "SELECT kind, state, finished_at FROM scan_runs ORDER BY id DESC LIMIT 1"
     ).fetchone()
-    last_audit = conn.execute(
-        "SELECT finished_at FROM jobs WHERE kind = 'audit' AND state = 'done'"
-        " ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+    last_audit = audits.latest(conn)
+    attempt = audits.latest(conn, complete=False)
 
     failing = [
         {"check": row["check_name"], "area": row["area"], "status": row["status"]}
@@ -66,11 +67,7 @@ def facts(conn: sqlite3.Connection) -> dict[str, Any]:
     ]
 
     domains_total = conn.execute("SELECT COUNT(DISTINCT name) FROM dns_history").fetchone()[0]
-    new_domains = conn.execute(
-        "SELECT COUNT(*) FROM (SELECT name, MIN(first_seen) AS first_seen"
-        " FROM dns_history GROUP BY name) WHERE first_seen >= ?",
-        ((datetime.now(UTC) - timedelta(hours=24)).isoformat(timespec="seconds"),),
-    ).fetchone()[0]
+    new_domains = changes["domains"]
     updates = conn.execute(
         "SELECT COUNT(DISTINCT package_id) FROM software"
         " WHERE available IS NOT NULL AND available != '' AND available != installed"
@@ -78,15 +75,16 @@ def facts(conn: sqlite3.Connection) -> dict[str, Any]:
 
     return {
         "findings": {
-            "open": int(open_total),
-            "by_severity": {key: int(value) for key, value in counts.items()},
+            **review,
             "top_groups": groups,
             "newest": newest,
         },
+        "changes_24h": {"summary": changes["summary"], "findings": changes["findings"]},
         "incidents": {"count": len(clusters), "top": top_incidents},
         "scans": {
             "last": dict(last_scan) if last_scan is not None else None,
             "last_audit": last_audit["finished_at"] if last_audit is not None else None,
+            "latest_audit_attempt": dict(attempt) if attempt else None,
         },
         "security": {"failing": failing},
         "domains": {"total": int(domains_total), "new_24h": int(new_domains)},

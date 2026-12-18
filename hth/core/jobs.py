@@ -22,7 +22,7 @@ from .winapi.runner import is_elevated, python_worker_argv, spawn_detached
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-TERMINAL_STATES = {"done", "failed", "cancelled"}
+TERMINAL_STATES = {"done", "partial", "failed", "cancelled"}
 
 
 class JobCancelled(Exception):
@@ -42,11 +42,13 @@ def create_job(
     params: dict[str, Any] | None = None,
     *,
     elevated: bool = False,
+    scheduled: bool = False,
 ) -> int:
     """Insert a queued job and return its id."""
     cursor = conn.execute(
-        "INSERT INTO jobs (kind, params, state, elevated, created_at) VALUES (?, ?, 'queued', ?, ?)",
-        (kind, json.dumps(params or {}), int(elevated), utcnow()),
+        "INSERT INTO jobs (kind, params, state, elevated, created_at, scheduled)"
+        " VALUES (?, ?, 'queued', ?, ?, ?)",
+        (kind, json.dumps(params or {}), int(elevated), utcnow(), int(scheduled)),
     )
     return int(cursor.lastrowid or 0)
 
@@ -71,6 +73,13 @@ def queue_and_spawn(
     if kind not in handlers:
         raise ValueError(f"unknown job kind: {kind}")
     with db.session() as conn:
+        if kind == "domain_update":
+            # Two tabs must not start duplicate workers or concurrent UAC prompts.
+            conn.execute("BEGIN IMMEDIATE")
+            active = active_job(conn, kind)
+            if active is not None:
+                return int(active["id"])
+            params = {"sysmon": elevated}
         job_id = create_job(conn, kind, params, elevated=elevated)
     try:
         spawn(job_id, elevated=elevated)
@@ -177,9 +186,10 @@ def run_job(job_id: int) -> int:
         if job["state"] in TERMINAL_STATES:
             return 0
 
+        elevated = is_elevated()
         conn.execute(
-            "UPDATE jobs SET state = 'running', started_at = ?, pid = ?, message = ? WHERE id = ?",
-            (utcnow(), _current_pid(), f"{job['kind']}: starting", job_id),
+            "UPDATE jobs SET state = 'running', started_at = ?, pid = ?, message = ?, elevated = ? WHERE id = ?",
+            (utcnow(), _current_pid(), f"{job['kind']}: starting", int(elevated), job_id),
         )
 
         handler = handlers.get(job["kind"])
@@ -196,7 +206,8 @@ def run_job(job_id: int) -> int:
             conn=conn,
             paths=config.PATHS,
             settings=config.all_settings(conn),
-            is_elevated=is_elevated(),
+            is_elevated=elevated,
+            publish_stage=(lambda items: ingest(conn, items)) if job["kind"] == "refresh" else None,
             run_powershell=None,  # filled below to keep imports local
             run_command=None,
             log=lambda message: _append_message(conn, job_id, message),
@@ -215,21 +226,32 @@ def run_job(job_id: int) -> int:
             result = handler(ctx, params)
             if not isinstance(result, CollectorResult):
                 result = CollectorResult()
-            ingest(conn, result.findings)
+            if ctx.publish_stage is None:
+                ingest(conn, result.findings)
             notified = _notify_high_signal(ctx.settings, job["kind"], result.findings)
             if not notified:
                 _notify_digest(conn, job["kind"])
             state = "cancelled" if progress.cancel_requested() else "done"
+            message = f"{job['kind']}: {result.items} item(s), {len(result.findings)} finding(s)"
+            if job["kind"] == "domain_update" and result.notes:
+                message = result.notes[0]
+            if result.unavailable and job["kind"] in {
+                "audit", "refresh", "feeds", "threatscan", "software", "domain_update",
+                "forensics",
+            }:
+                if state == "done":
+                    state = "partial"
+                message += " · " + " · ".join(result.unavailable)[:1200]
             conn.execute(
                 "UPDATE jobs SET state = ?, finished_at = ?, progress = total, message = ? WHERE id = ?",
                 (
                     state,
                     utcnow(),
-                    f"{job['kind']}: {result.items} item(s), {len(result.findings)} finding(s)",
+                    message,
                     job_id,
                 ),
             )
-            return 0
+            return 3 if job["scheduled"] and state == "partial" else 0
         except JobCancelled:
             skip_pending_steps(conn, job_id, message="job cancelled")
             conn.execute(
@@ -347,6 +369,11 @@ def reap_stale_jobs(conn: sqlite3.Connection) -> int:
             except Exception:
                 alive = False
         if not alive:
+            conn.execute(
+                "UPDATE job_steps SET state='failed', finished_at=?, message='worker disappeared'"
+                " WHERE job_id=? AND state='running'", (utcnow(), row["id"]),
+            )
+            skip_pending_steps(conn, row["id"])
             conn.execute(
                 "UPDATE jobs SET state = 'failed', error = ?, finished_at = ? WHERE id = ?",
                 ("worker process disappeared", utcnow(), row["id"]),

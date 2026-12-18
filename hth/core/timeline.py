@@ -142,7 +142,7 @@ def events(conn: Any, *, days: int | None = 30, limit: int = 200) -> list[dict[s
 
     for row in conn.execute(
         "SELECT id, kind, state, created_at, started_at, finished_at, message FROM jobs"
-        " WHERE state IN ('done','failed','cancelled')"
+        " WHERE state IN ('done','partial','failed','cancelled')"
     ):
         add(
             str(row["finished_at"] or row["started_at"] or row["created_at"]),

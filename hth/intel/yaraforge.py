@@ -362,10 +362,22 @@ def disabled_rules(conn: Any) -> set[str]:
 
 
 def set_rule_enabled(conn: Any, name: str, enabled: bool) -> bool:
-    cursor = conn.execute(
-        "UPDATE yara_rules SET enabled = ? WHERE name = ?", (int(enabled), name)
-    )
-    return cursor.rowcount > 0
+    from ..core import scanstate
+
+    row = conn.execute("SELECT enabled FROM yara_rules WHERE name = ?", (name,)).fetchone()
+    if row is None:
+        return False
+    if bool(row[0]) != enabled:
+        conn.execute("UPDATE yara_rules SET enabled = ? WHERE name = ?", (int(enabled), name))
+        scanstate.bump(conn)
+    return True
+
+
+def enable_all(conn: Any) -> None:
+    from ..core import scanstate
+
+    if conn.execute("UPDATE yara_rules SET enabled = 1 WHERE enabled = 0").rowcount:
+        scanstate.bump(conn)
 
 
 def record_match(conn: Any, names: list[str]) -> None:

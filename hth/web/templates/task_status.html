@@ -1,0 +1,15 @@
+{% if tasks is none %}
+<p>Windows task results are unavailable. Check the HomeThreatHunter folder in Task Scheduler.</p>
+{% elif not tasks %}
+<p>Windows reported no HomeThreatHunter tasks.</p>
+{% else %}
+<p class="muted small">Windows reports the last result even when the app did not start.
+  Compare these times with the attempts recorded below.</p>
+<ul>
+  {% for task in tasks %}
+  <li><strong>{{ task.name }}</strong> &middot; {{ task.state }} &middot;
+    {{ task.result }}{% if task.last %} &middot; {{ task.last|age }}{% endif %}
+    &middot; Missed starts {{ task.missed }} &middot; Catch-up {{ task.recovery }}</li>
+  {% endfor %}
+</ul>
+{% endif %}

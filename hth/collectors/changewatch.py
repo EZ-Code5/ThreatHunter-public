@@ -577,9 +577,10 @@ def accept_change(conn: Any, root: str, rel_path: str) -> str:
         message = f"Baseline updated for {rel_path}."
 
     conn.execute(
-        "UPDATE findings SET status = 'resolved' WHERE module = ? AND entity_ref = ?"
+        "UPDATE findings SET status = 'resolved', auto_resolved = 0, decision_at = ?"
+        " WHERE module = ? AND entity_ref = ?"
         " AND status NOT IN ('false_positive')",
-        (MODULE, entity),
+        (timestamp, MODULE, entity),
     )
     return message
 

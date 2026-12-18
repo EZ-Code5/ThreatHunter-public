@@ -16,6 +16,30 @@
   </div>
 </div>
 
+{% if audit_attempt %}
+<details id="audit-coverage" class="panel" {% if audit_attempt.state in ['failed', 'partial'] %}open{% endif %}>
+  <summary>
+    <strong>Audit coverage</strong> &middot; {{ audit_attempt.state }}
+    &middot; {{ 'elevated' if audit_attempt.elevated else 'standard' }}
+    &middot; {{ 'Refresh & scan' if audit_attempt.kind == 'refresh' else 'standalone' }}
+    &middot; last complete {{ last_audit.finished_at|age if last_audit else 'none recorded' }}
+  </summary>
+  <p class="muted small">Latest attempt {{ audit_attempt.finished_at or audit_attempt.started_at }}.
+    A complete audit can still have individual controls marked unknown.</p>
+  {% if audit_components %}
+  <ul class="facts">
+    {% for component in audit_components %}
+    <li>{{ labels.get(component.kind, component.kind) }} &middot; {{ component.state }}
+      {% if component.detail %}&mdash; {{ component.detail }}{% else %}&middot; {{ component['items'] }} items{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+    <p class="muted small">No component records for this run. {{ audit_attempt.message or '' }}</p>
+  {% endif %}
+</details>
+{% endif %}
+
 {% if admin_badge and admin_badge['needed'] %}
 <div class="banner warn admin-callout">
   <span class="pill warn">needs admin</span>
@@ -90,8 +114,7 @@
         <input type="hidden" name="question" value="What is my biggest risk right now, and what evidence supports that?">
         <button class="ghost small" type="submit">Biggest risk</button>
       </form>
-      <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
-        <input type="hidden" name="question" value="What changed in the last 24 hours, and which changes matter?">
+      <form hx-post="/ai/changes" hx-target="#ai-posture-body" hx-swap="innerHTML">
         <button class="ghost small" type="submit">What changed?</button>
       </form>
       <form hx-post="/ai/posture" hx-target="#ai-posture-body" hx-swap="innerHTML">
@@ -107,31 +130,36 @@
 </section>
 {% endif %}
 
+<p class="muted">
+  <a href="/findings?status=open">{{ review.open }} open</a> &middot;
+  <a href="/findings?status=new">{{ review.awaiting_review }} awaiting review</a> &middot;
+  <a href="/findings?status=acknowledged">{{ review.acknowledged }} acknowledged</a>
+</p>
 <section class="cards">
-  <a class="card sev-high" href="/findings?severity=high">
+  <a class="card sev-high" href="/findings?severity=high&amp;status=open">
     <span class="card-label">High</span>
     <span class="card-value">{{ counts['high'] }}</span>
-    <span class="card-sub">show only high</span>
+    <span class="card-sub">open high</span>
   </a>
-  <a class="card sev-medium" href="/findings?severity=medium">
+  <a class="card sev-medium" href="/findings?severity=medium&amp;status=open">
     <span class="card-label">Medium</span>
     <span class="card-value">{{ counts['medium'] }}</span>
-    <span class="card-sub">show only medium</span>
+    <span class="card-sub">open medium</span>
   </a>
-  <a class="card sev-low" href="/findings?severity=low">
+  <a class="card sev-low" href="/findings?severity=low&amp;status=open">
     <span class="card-label">Low</span>
     <span class="card-value">{{ counts['low'] }}</span>
-    <span class="card-sub">show only low</span>
+    <span class="card-sub">open low</span>
   </a>
-  <a class="card" href="/findings?severity=info">
+  <a class="card" href="/findings?severity=info&amp;status=open">
     <span class="card-label">Info</span>
     <span class="card-value">{{ counts['info'] }}</span>
-    <span class="card-sub">show only info</span>
+    <span class="card-sub">open info</span>
   </a>
-  <a class="card" href="/findings">
+  <a class="card" href="/findings?status=new_24h">
     <span class="card-label">New (24h)</span>
-    <span class="card-value">{{ recent_new }}</span>
-    <span class="card-sub">all open findings</span>
+    <span class="card-value">{{ digest.findings.total }}</span>
+    <span class="card-sub">first seen, awaiting review</span>
   </a>
   <a class="card" href="/cis">
     <span class="card-label">CIS L1 score</span>
@@ -158,7 +186,8 @@
     <span class="card-label">Threat intel</span>
     <span class="card-value small">{{ intel.total }} stored</span>
     <span class="card-sub">
-      {{ intel.matchable }} matchable &middot; updated {{ intel.age }}
+      {{ intel.matchable }} matchable &middot; {{ intel.current }}/{{ intel.enabled }} current &middot; last updated {{ intel.age }}
+      {% for name, state in intel.problems.items() %}&middot; {{ name }} {{ state }} {% endfor %}
     </span>
   </a>
   <div class="card wide">
@@ -183,8 +212,10 @@
     <h2>Since yesterday</h2>
     <span class="muted small">{{ digest.summary }}</span>
   </div>
+  <p class="muted small">Older open findings seen in the last 24 hours &middot;
+    {{ digest.findings.reopened }} reopened &middot; {{ digest.findings.repeated }} seen again</p>
   <div class="digest-grid">
-    <a class="digest-tile" href="/findings?status=new">
+    <a class="digest-tile" href="/findings?status=new_24h">
       <span class="digest-label">New findings</span>
       <strong>{{ digest.findings.total }}</strong>
       <span class="digest-sub">
@@ -227,7 +258,7 @@
   {% if digest.findings['items'] %}
   <div class="digest-findings">
     {% for item in digest.findings['items'][:3] %}
-    <a class="digest-finding" href="/findings?status=new">
+    <a class="digest-finding" href="/findings?status=new_24h">
       <span class="sev sev-{{ item['severity'] }}">{{ item['severity'] }}</span>
       <span>{{ item['title'] }}</span>
     </a>
@@ -254,13 +285,13 @@
   <div class="map-side">
     <section class="panel">
       <div class="panel-head">
-        <h2>Latest findings</h2>
+        <h2>Latest open findings</h2>
         <a class="link small" href="/findings">view all {{ total_findings }}</a>
       </div>
       {% if recent %}
       <div class="findings-mini">
         {% for row in recent[:6] %}
-        <a class="mini-finding" href="/findings?severity={{ row['severity'] }}">
+        <a class="mini-finding" href="/findings?severity={{ row['severity'] }}&amp;status=open">
           <span class="sev sev-{{ row['severity'] }}">{{ row['severity'] }}</span>
           <span class="mini-title">{{ row['title'] }}</span>
           <span class="mini-module">{{ row['module'] }}</span>
@@ -268,7 +299,7 @@
         {% endfor %}
       </div>
       {% else %}
-      <p class="empty">No findings yet. Run the full audit to populate this list.</p>
+      <p class="empty">No open findings.</p>
       {% endif %}
     </section>
   </div>

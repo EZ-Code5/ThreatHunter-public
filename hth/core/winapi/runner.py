@@ -97,12 +97,10 @@ def run_powershell_json(script: str, timeout: float = 90.0) -> Any | None:
     if not text or not text.strip():
         return None
     text = text.strip()
-    # PowerShell sometimes prepends warnings; keep the first JSON value.
-    for start in ("{", "["):
-        index = text.find(start)
-        if index > 0:
-            text = text[index:]
-            break
+    # Preserve the outermost object or array when PowerShell prepends a warning.
+    if not text.startswith(("{", "[")):
+        start = min((i for i in (text.find("{"), text.find("[")) if i >= 0), default=0)
+        text = text[start:]
     try:
         return json.loads(text)
     except ValueError:
@@ -141,11 +139,17 @@ def spawn_detached(args: list[str], *, cwd: str | None = None, elevated: bool = 
     argv = [_pythonw(), *args[1:]]
 
     if elevated and os.name == "nt":
+        import pywintypes
         import win32api
         import win32con
 
         params = subprocess.list2cmdline(argv[1:])
-        win32api.ShellExecute(0, "runas", argv[0], params, cwd, win32con.SW_HIDE)
+        try:
+            win32api.ShellExecute(0, "runas", argv[0], params, cwd, win32con.SW_HIDE)
+        except pywintypes.error as exc:
+            if exc.winerror == 1223:
+                raise OSError("Administrator approval was cancelled.") from exc
+            raise OSError(f"Windows could not launch the worker (error {exc.winerror}).") from exc
         return 0
 
     flags = 0

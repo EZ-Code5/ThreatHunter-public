@@ -146,6 +146,17 @@ def test_an_empty_list_resolves_the_summary(conn):
         (make_dedupe_key("software", "winget:upgrades", "updates_available"),),
     ).fetchone()
     assert status["status"] == "resolved"
+    ingest(conn, software.run(ctx_for(conn, SAMPLE), {}).findings)
+    row = conn.execute("SELECT status, reopened_at FROM findings").fetchone()
+    assert row["status"] == "new" and row["reopened_at"]
+
+
+def test_unparsed_rows_do_not_close_the_existing_summary(conn):
+    ingest(conn, software.run(ctx_for(conn, SAMPLE), {}).findings)
+    result = software.run(ctx_for(conn, "Name    Available\n2 upgrades available"), {})
+    assert result.unavailable
+    assert conn.execute("SELECT status FROM findings").fetchone()[0] == "new"
+    assert conn.execute("SELECT count(*) FROM software").fetchone()[0] == 5
 
 
 def test_missing_winget_is_reported_not_raised(conn):

@@ -114,7 +114,7 @@ class AlienVaultOTX:
         return bool(self.api_key)
 
     def fetch(self, *, modified_since: str | None = None) -> list[Indicator]:
-        """Return every indicator from the subscribed pulses (never raises)."""
+        """Return every indicator from the subscribed pulses. Raises on failure."""
         if not self.api_key:
             return []
 
@@ -134,16 +134,29 @@ class AlienVaultOTX:
                         headers={"X-OTX-API-KEY": self.api_key},
                     )
                 )
-            except httpx.HTTPError:
-                break
+            except httpx.HTTPError as exc:
+                raise RuntimeError(
+                    f"OTX transport error ({type(exc).__name__})"
+                ) from None
+            if response.status_code in (401, 403):
+                raise RuntimeError(
+                    f"OTX authentication failed (HTTP {response.status_code}). "
+                    "Check the OTX API key."
+                )
             if response.status_code != 200:
-                break
+                raise RuntimeError(f"OTX feed returned HTTP {response.status_code}")
             try:
                 payload = response.json()
             except ValueError:
-                break
+                raise RuntimeError("OTX returned invalid data (unreadable JSON)") from None
+            if not isinstance(payload, dict):
+                raise RuntimeError(
+                    "OTX returned invalid data (expected a JSON object)"
+                )
 
             results = payload.get("results") or []
+            if not isinstance(results, list):
+                raise RuntimeError("OTX returned invalid data (results is not a list)")
             for pulse in results:
                 indicators.extend(_parse_pulse(pulse))
 

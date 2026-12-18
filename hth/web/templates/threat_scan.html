@@ -47,8 +47,9 @@
 <div id="ts-body">
   {% if intel.stale %}
   <div class="banner warn">
-    Threat-intel data is <strong>{{ intel.age }}</strong>.
-    Press <strong>Update feeds</strong>{% if not intel.configured %} (no feed key is configured yet){% endif %},
+    Threat-intel data is incomplete. <strong>{{ intel.current }}/{{ intel.enabled }} sources current.</strong>
+    {% for name, state in intel.problems.items() %}{{ name }} {{ state }}. {% endfor %}
+    Press <strong>Update feeds</strong>,
     or install the scheduled tasks in Settings so it refreshes every 6 hours.
   </div>
   {% endif %}
@@ -134,7 +135,7 @@
         <tr>
           <td>{{ row['name'] }}</td>
           <td>
-            <span class="pill {% if row['status'] == 'ok' %}ok{% elif row['status'] == 'error' %}fail{% endif %}">{{ row['status'] }}</span>
+            <span class="pill {% if row['name'] in intel.problems %}fail{% elif row['status'] == 'ok' %}ok{% endif %}">{{ intel.problems.get(row['name'], row['status']) }}</span>
           </td>
           <td class="strong">{{ intel.per_source.get(row['name'], 0) }}</td>
           <td class="muted">{{ row['item_count'] }}</td>

@@ -18,6 +18,33 @@ def test_empty_database_returns_zeroes(conn):
     assert result["software"]["updates"] == 0
 
 
+def test_review_totals_and_recent_categories_agree(conn):
+    from hth.core import assistant, digest, findings
+
+    keys = ["new", "again", "back", "acknowledged", "resolved"]
+    ingest(conn, [
+        RawFinding(module="test", title=key, dedupe_key=key, severity="medium", evidence={})
+        for key in keys
+    ])
+    conn.execute("UPDATE findings SET first_seen='2000' WHERE title IN ('again','back')")
+    conn.execute("UPDATE findings SET reopened_at=last_seen WHERE title='back'")
+    conn.execute("UPDATE findings SET status=title WHERE title IN ('acknowledged','resolved')")
+    posture = facts(conn)
+    brief = assistant._brief_facts(conn)
+    assert posture["findings"]["open"] == brief["open_findings"] == 4
+    assert posture["findings"]["awaiting_review"] == brief["awaiting_review"] == 3
+    assert posture["findings"]["acknowledged"] == brief["acknowledged"] == 1
+    assert len(findings.list_findings(conn, status="open")) == 4
+    assert [r["title"] for r in findings.list_findings(conn, status="new_24h")] == ["new"]
+    recent = digest.build(conn)["findings"]
+    assert recent == posture["changes_24h"]["findings"]
+    assert recent["total"] == brief["new_total_24h"] == 1
+    assert recent["repeated"] == brief["repeated_24h"] == 1
+    assert recent["reopened"] == brief["reopened_24h"] == 1
+    conn.execute("UPDATE findings SET first_seen='2000',last_seen='2000' WHERE title='new'")
+    assert facts(conn)["changes_24h"]["findings"]["total"] == 0
+
+
 def test_facts_include_findings_security_domains_and_software(conn):
     ingest(
         conn,

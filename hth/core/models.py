@@ -93,6 +93,8 @@ class CollectorContext:
     progress: Any = None        # Callable[[int, int, str], None]
     cancel_requested: Any = None  # Callable[[], bool]
     job_id: int | None = None
+    # Workers commit each refresh stage before publishing its completion.
+    publish_stage: Any = None  # Callable[[list[RawFinding]], None]
 
     def note(self, message: str) -> None:
         if self.log is not None:

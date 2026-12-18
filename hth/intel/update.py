@@ -7,6 +7,7 @@ cached indicators in place, so scans keep working offline.
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -102,11 +103,24 @@ def _modified_since(conn: sqlite3.Connection) -> str | None:
     return start.strftime("%Y-%m-%dT%H:%M:%S")
 
 
+def _file_hash_state(conn: sqlite3.Connection) -> bytes:
+    """Fingerprint file matches, ignoring refreshed timestamps and non-file indicators."""
+    signature = hashlib.sha256()
+    for row in conn.execute(
+        "SELECT type, value, source, context, confidence, expires_at <= ?"
+        " FROM indicators WHERE type IN ('md5','sha1','sha256')"
+        " ORDER BY type, value, source, context", (utcnow(),)
+    ):
+        signature.update(repr(tuple(row)).encode("utf-8"))
+    return signature.digest()
+
+
 def update_all(conn: sqlite3.Connection, *, settings: dict, progress=None) -> FeedSummary:
     """Fetch every provider and store the results."""
     summary = FeedSummary()
     providers = _providers(settings)
     modified_since = _modified_since(conn)
+    previous_hashes = _file_hash_state(conn)
 
     for index, provider in enumerate(providers, start=1):
         name = getattr(provider, "name", type(provider).__name__)
@@ -143,9 +157,8 @@ def update_all(conn: sqlite3.Connection, *, settings: dict, progress=None) -> Fe
     summary.expired = store.expire(conn)
     summary.total_indicators = sum(store.counts(conn).values())
 
-    # New intelligence must be applied to files that have not changed, so the
-    # next scan re-inspects everything once instead of skipping the cache.
-    if any(result.status == "ok" and result.count > 0 for result in summary.results):
+    # Re-inspect unchanged files on a new, changed, revived or removed hash.
+    if previous_hashes != _file_hash_state(conn):
         from ..core import scanstate
 
         scanstate.bump(conn)

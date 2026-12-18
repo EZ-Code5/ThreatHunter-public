@@ -26,6 +26,15 @@
   <div class="banner ok">{{ active['message'] or 'working' }} ({{ active['progress'] }}/{{ active['total'] or '?' }})</div>
   <div hx-get="/event-logs" hx-trigger="every 3s" hx-select="#ev-body" hx-target="#ev-body" hx-swap="outerHTML"></div>
   {% endif %}
+  {% if forensics_active %}
+  <div class="banner ok">{{ forensics_active['message'] or 'working' }} ({{ forensics_active['progress'] }}/{{ forensics_active['total'] or '?' }})</div>
+  <div hx-get="/event-logs" hx-trigger="every 3s" hx-select="#ev-body" hx-target="#ev-body" hx-swap="outerHTML"></div>
+  {% elif forensics_job and forensics_job['state'] in ['done', 'partial', 'failed', 'cancelled'] %}
+  <div class="banner {% if forensics_job['state'] == 'failed' %}err{% elif forensics_job['state'] == 'partial' %}warn{% else %}ok{% endif %}">
+    Last execution-history job: {{ forensics_job['state'] }} &middot;
+    {{ forensics_job['error'] or forensics_job['message'] or '' }}
+  </div>
+  {% endif %}
 
   <section class="cards tight">
     <div class="card"><span class="card-label">Event checks</span><span class="card-value">{{ rules|length }}</span></div>
@@ -166,8 +175,8 @@
     </table>
     {% else %}
     <p class="empty">
-      Nothing collected yet. Amcache needs administrator rights - run an elevated audit
-      or press "Collect execution history" from an elevated worker.
+      No records collected. Amcache requires the optional parser and access to the hive.
+      The full audit does not run this separate collector.
     </p>
     {% endif %}
     <p class="muted small">

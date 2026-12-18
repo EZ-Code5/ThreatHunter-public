@@ -20,6 +20,48 @@ from hth.intel.indicators import (
 SHA = "a" * 64
 
 
+def test_url_scope_and_direct_hit(conn):
+    url = "https://SteamCommunity.com/profiles/Case?key=X"
+    upsert_many(conn, [Indicator("url", url, "threatfox", "win.vidar", 100)])
+    matcher = IndicatorMatcher(conn)
+    assert matcher.match_url(url)
+    assert not matcher.match_url(url.lower())
+    assert not matcher.match_domain("steamcommunity.com")
+    assert not matcher.match_domain("api.steamcommunity.com")
+    upsert_many(conn, [Indicator("domain", "steamcommunity.com", "threatfox", "win.vidar", 75)])
+    matcher = IndicatorMatcher(conn)
+    assert matcher.match_domain("steamcommunity.com")[0]["confidence"] == 75
+    assert matcher.match_domain("api.steamcommunity.com")
+    assert matcher.match_url(url)
+
+
+def test_legacy_url_scope(conn):
+    from hth import db
+
+    for host, status in [("steamcommunity.com", "new"), ("other.example", "acknowledged"),
+                         ("mixed.example", "new")]:
+        conn.executemany(
+            "INSERT INTO indicators(type,value,source,context,first_seen,confidence)"
+            " VALUES(?,?,'threatfox','family','time',100)",
+            [("url", f"https://{host}/profiles/1"), ("domain", host)],
+        )
+        conn.execute(
+            "INSERT INTO findings(dedupe_key,module,severity,title,entity_ref,status,"
+            " first_seen,last_seen,evidence) VALUES(?,'threatscan','high',?,?,?,'a','b',"
+            " json_object('domain',?,'sources',json_array('threatfox'),"
+            " 'indicators',json_array(json_object('context','family'))))",
+            (host, f"DNS lookup of a known-bad domain: {host}", host, status, host),
+        )
+    upsert_many(conn, [Indicator("domain", "mixed.example", "urlhaus")])
+    conn.executescript((db.MIGRATIONS_DIR / "031_url_scope.sql").read_text())
+    decisions = {r[0]: (r[1], r[2]) for r in conn.execute(
+        "SELECT entity_ref,status,auto_resolved FROM findings")}
+    assert decisions["steamcommunity.com"] == ("resolved", 1)
+    assert decisions["other.example"] == ("acknowledged", 0)
+    assert decisions["mixed.example"] == ("new", 0)
+    assert IndicatorMatcher(conn).match_domain("mixed.example")
+
+
 def test_hash_normalisation():
     assert normalize_value("sha256", SHA.upper()) == SHA
     assert normalize_value("md5", "b" * 32) == "b" * 32
@@ -63,8 +105,8 @@ def test_url_normalisation_and_host_expansion():
     assert normalize_value("url", "evil.example/path") is None
 
     items = expand(Indicator(type="url", value="https://evil.example/x", source="otx", confidence=50))
-    assert {item.type for item in items} == {"url", "domain"}
-    assert any(item.type == "domain" and item.value == "evil.example" for item in items)
+    assert {item.type for item in items} == {"url", "url_host"}
+    assert any(item.type == "url_host" and item.value == "evil.example" for item in items)
 
 
 def test_upsert_is_idempotent_and_keeps_first_seen(conn):

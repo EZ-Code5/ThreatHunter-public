@@ -21,6 +21,7 @@ RANGES = "8.8.8.0,8.8.8.255,US\n1.0.0.0,1.0.0.255,AU\n"
 
 @pytest.fixture()
 def authed():
+    db.init_db()
     with db.session() as conn:
         for table in ("dns_history", "intel_lookups", "map_peers", "indicators"):
             conn.execute(f"DELETE FROM {table}")  # noqa: S608 - fixed list
@@ -127,6 +128,49 @@ def test_stats_counts_new_windows(conn):
 # --------------------------------------------------------------------------
 # Web
 # --------------------------------------------------------------------------
+
+
+def test_exact_url_context(conn):
+    from hth.intel.indicators import Indicator, upsert_many
+
+    seed(conn)
+    upsert_many(conn, [Indicator("url", "https://example.org/A", "openphish"),
+                       Indicator("url", "https://example.com/B", "otx")])
+    rows = {r["name"]: r for r in domains.observed(conn, days=None)}
+    assert rows["example.org"]["url_context"] and not rows["example.org"]["intel"]
+    assert not rows["new.example.com"]["url_context"]
+
+
+def test_domain_menu(authed):
+    from pathlib import Path
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    with db.session() as conn:
+        seed(conn)
+    html = authed.get("/domains?days=0").text
+    assert "/static/domains.js" in html
+    script = Path(__file__).parents[1] / "hth/web/static/domains.js"
+    with playwright.sync_playwright() as api:
+        browser = api.chromium.launch()
+        page = browser.new_page()
+        requests = []
+        page.route("**/*", lambda route: (requests.append(route.request.url), route.abort()))
+        page.set_content(html)
+        page.add_script_tag(path=str(script))
+        requests.clear()
+        menu = page.locator("#domain-lookups")
+        page.locator('[data-domain="example.org"]').click(button="right")
+        assert menu.is_visible()
+        assert menu.locator("[data-talos]").get_attribute("href") == (
+            "https://talosintelligence.com/reputation_center/lookup?search=example.org")
+        assert menu.locator("[data-vt]").get_attribute("href") == (
+            "https://www.virustotal.com/gui/domain/example.org")
+        page.keyboard.press("Escape")
+        assert not menu.is_visible()
+        page.locator('[data-domain="new.example.com"]').press("Enter")
+        assert menu.locator("strong").inner_text() == "new.example.com"
+        assert requests == []
+        browser.close()
 
 
 def test_domains_page_renders_rows(authed):

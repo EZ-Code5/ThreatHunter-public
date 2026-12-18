@@ -126,8 +126,11 @@ def test_pages_render(authed, path):
 
 def test_dashboard_severity_cards_link_to_filtered_findings(authed):
     body = authed.get("/").text
-    assert 'href="/findings?severity=medium"' in body
-    assert 'href="/findings?severity=high"' in body
+    assert 'href="/findings?severity=medium&amp;status=open"' in body
+    assert 'href="/findings?severity=high&amp;status=open"' in body
+    assert 'href="/findings?status=new_24h"' in body
+    assert authed.get("/findings?status=new_24h&days=").status_code == 200
+    assert authed.get("/findings/export?format=json&status=open&days=").status_code == 200
     assert 'href="/cis"' in body
 
 
@@ -744,6 +747,23 @@ def test_ask_ai_icons_in_findings_yara_and_event_logs(authed):
     assert "Ask local AI about this uninstall" in authed.get("/software").text
     assert "Ask local AI about this event" in authed.get("/timeline").text
     assert 'id="ai-progress"' in authed.get("/").text
+
+
+def test_event_logs_page_shows_last_forensics_job(authed):
+    with db.session() as conn:
+        cursor = conn.execute(
+            "INSERT INTO jobs (kind, params, state, progress, total, message, created_at)"
+            " VALUES ('forensics', '{}', 'partial', 3, 3,"
+            " 'forensics: 0 item(s) · Amcache needs administrator rights', 'now')"
+        )
+        job_id = cursor.lastrowid
+    try:
+        body = authed.get("/event-logs").text
+        assert "Last execution-history job: partial" in body
+        assert "Amcache needs administrator rights" in body
+    finally:
+        with db.session() as conn:
+            conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 
 
 def test_domain_reputation_route_is_soft_without_a_key(authed, monkeypatch):

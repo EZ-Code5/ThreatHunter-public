@@ -80,17 +80,15 @@ def backup_database(conn: sqlite3.Connection, *, keep: int = 5) -> Path | None:
     directory = config.PATHS.backup_dir / "db"
     directory.mkdir(parents=True, exist_ok=True)
     version = int(conn.execute("PRAGMA user_version").fetchone()[0])
-    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
     target = directory / f"hunter-v{version}-{stamp}.db"
 
-    destination = sqlite3.connect(target)
     try:
-        conn.backup(destination)
+        with contextlib.closing(sqlite3.connect(target)) as destination:
+            conn.backup(destination)
     except sqlite3.Error:
         target.unlink(missing_ok=True)
         return None
-    finally:
-        destination.close()
 
     snapshots = sorted(directory.glob("hunter-v*.db"), key=lambda item: item.stat().st_mtime, reverse=True)
     for stale in snapshots[keep:]:
@@ -115,15 +113,20 @@ def migrate(conn: sqlite3.Connection) -> int:
             )
     pending = len(files) - applied
     if applied > 0 and pending > 0:
-        backup_database(conn)
+        if backup_database(conn) is None and conn.execute("PRAGMA database_list").fetchone()[2]:
+            raise RuntimeError("Cannot upgrade the database without a pre-upgrade backup")
 
     for index, path in enumerate(files, start=1):
         if index <= applied:
             continue
         sql = path.read_text(encoding="utf-8")
-        conn.executescript(sql)
-        conn.execute(f"PRAGMA user_version = {index}")
-        conn.commit()
+        # executescript commits any previous transaction first. Start this one
+        # inside the script so an interrupted ALTER and its version roll back together.
+        try:
+            conn.executescript(f"BEGIN IMMEDIATE;\n{sql}\nPRAGMA user_version = {index};\nCOMMIT;")
+        except sqlite3.Error:
+            conn.rollback()
+            raise
         applied = index
     return applied
 

@@ -5,14 +5,16 @@ devices, listening sockets, outbound destinations and DNS names, plus feed
 freshness. The dashboard renders it and an audit completion shows the same
 summary as one toast, so a scheduled run actually reports back.
 
-Only first-seen timestamps are used. Nothing here guesses what changed from a
-delta that the database did not record.
+Older open findings seen again are counted separately. A recorded automatic
+reopening takes precedence over a repeat. Counts refer to rows, not events.
 """
 
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from typing import Any
+
+from . import audits
 
 WINDOW_HOURS = 24
 MAX_ITEMS = 6
@@ -43,6 +45,13 @@ def build(
     for row in severity_rows:
         by_severity[str(row["severity"])] = int(row["n"])
     findings_total = sum(by_severity.values())
+    recent = conn.execute(
+        "SELECT COUNT(*) AS seen, COUNT(CASE WHEN reopened_at >= ? THEN 1 END) AS reopened"
+        " FROM findings WHERE status IN ('new','acknowledged')"
+        " AND first_seen < ? AND last_seen >= ?", (since, since, since)
+    ).fetchone()
+    reopened = recent["reopened"]
+    repeated = recent["seen"] - reopened
 
     finding_items = list(
         conn.execute(
@@ -97,20 +106,19 @@ def build(
     ).fetchone()[0]
 
     feeds_updated = conn.execute(
-        "SELECT COUNT(*) FROM sources WHERE last_ok >= ?", (since,)
+        "SELECT COUNT(*) FROM sources WHERE status = 'ok' AND last_ok >= ?", (since,)
     ).fetchone()[0]
     feeds = list(
         conn.execute("SELECT name, status, last_ok FROM sources ORDER BY name")
     )
 
-    last_audit = conn.execute(
-        "SELECT finished_at FROM jobs WHERE kind = 'audit' AND state = 'done'"
-        " ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+    last_audit = audits.latest(conn)
 
     parts = []
     if findings_total:
         parts.append(_plural(findings_total, "new finding"))
+    if reopened:
+        parts.append(_plural(reopened, "reopened finding"))
     if persistence_total:
         parts.append(_plural(persistence_total, "new auto-start"))
     if devices_total:
@@ -128,6 +136,7 @@ def build(
 
     total = (
         findings_total
+        + reopened
         + persistence_total
         + int(devices_total)
         + int(listeners_total)
@@ -141,6 +150,8 @@ def build(
         "hours": hours,
         "findings": {
             "total": findings_total,
+            "reopened": reopened,
+            "repeated": repeated,
             "by_severity": by_severity,
             "items": [dict(row) for row in finding_items],
         },

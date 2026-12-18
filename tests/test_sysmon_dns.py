@@ -19,6 +19,18 @@ def ctx_for(conn, payload) -> CollectorContext:
     )
 
 
+def test_steam_profile_does_not_trigger_dns_but_direct_threat_still_does(conn):
+    name = "steamcommunity.com"
+    payload = {"cache": [{"name": name, "data": "23.218.184.226"}], "cache_ok": True,
+               "sysmon_present": False, "sysmon": []}
+    upsert_many(conn, [Indicator("url", f"https://{name}/profiles/1", "threatfox", "win.vidar", 100)])
+    findings, status = threatscan._scan_dns(ctx_for(conn, payload), IndicatorMatcher(conn))
+    assert status == "ok" and not findings
+    upsert_many(conn, [Indicator("domain", name, "threatfox", "win.vidar", 100)])
+    findings, status = threatscan._scan_dns(ctx_for(conn, payload), IndicatorMatcher(conn))
+    assert len(findings) == 1 and findings[0].severity == "high"
+
+
 def test_sysmon_dns_queries_are_recorded_and_matched(conn):
     upsert_many(
         conn,

@@ -1,8 +1,4 @@
-"""OpenPhish public phishing feed, reduced to hostnames.
-
-``feed.txt`` is a small plain-text list of recent phishing URLs. Only the host is
-stored, because the DNS-history matcher works on domains; the full path is kept
-in the context string. Nothing is submitted to OpenPhish.
+"""OpenPhish public phishing URLs, retaining distinct paths. Nothing is submitted to OpenPhish.
 """
 
 from __future__ import annotations
@@ -15,11 +11,11 @@ from .base import RateLimiter, RetryPolicy, build_client
 from .indicators import Indicator, normalize_value
 
 FEED_URL = "https://openphish.com/feed.txt"
-MAX_DOMAINS = 20_000
+MAX_URLS = 20_000
 
 
 class OpenPhish:
-    """Recent OpenPhish phishing hostnames."""
+    """Recent OpenPhish phishing URLs."""
 
     name = "openphish"
 
@@ -51,7 +47,13 @@ class OpenPhish:
                 lambda: self.client.get(FEED_URL, follow_redirects=True)
             )
         except httpx.HTTPError as exc:
-            raise RuntimeError("OpenPhish feed request failed") from exc
+            raise RuntimeError(
+                f"OpenPhish transport error ({type(exc).__name__})"
+            ) from None
+        if response.status_code in (401, 403):
+            raise RuntimeError(
+                f"OpenPhish authentication failed (HTTP {response.status_code})"
+            )
         if response.status_code != 200:
             raise RuntimeError(f"OpenPhish feed returned HTTP {response.status_code}")
 
@@ -66,18 +68,23 @@ class OpenPhish:
             except ValueError:
                 continue
             domain = normalize_value("domain", host or "")
-            if domain is None or domain in seen:
+            url = normalize_value("url", text)
+            if domain is None or not url or url in seen:
                 continue
-            seen.add(domain)
+            seen.add(url)
             out.append(
                 Indicator(
-                    type="domain",
-                    value=domain,
+                    type="url",
+                    value=url,
                     source="openphish",
                     context="OpenPhish phishing URL",
                     confidence=70,
                 )
             )
-            if len(out) >= MAX_DOMAINS:
+            if len(out) >= MAX_URLS:
                 break
+        if not out:
+            raise RuntimeError(
+                "OpenPhish returned an empty or invalid feed. Cached indicators retained."
+            )
         return out

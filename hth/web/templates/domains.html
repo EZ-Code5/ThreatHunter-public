@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/dns_signature.html" import signature %}
 {% block title %}Observed domains &middot; {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -6,15 +7,13 @@
   <div>
     <h1>Observed domains</h1>
     <p class="muted">
-      What this PC resolved, taken from the local DNS cache by the threat scan. New names and
-      names already known to OTX or ThreatFox are worth a second look. This is local history,
-      not a global passive-DNS service. **Check VT** sends only that domain name to VirusTotal;
-      **Talos** opens a manual lookup in your browser.
+      Names this PC queried, matched against local indicators and your watchlist.
+      Only the separate reputation checks send names to external services.
     </p>
   </div>
   <div class="actions">
     <form hx-post="/jobs/otx_domains" hx-swap="none">
-      <button class="primary" type="submit"
+      <button class="ghost" type="submit"
               title="{{ 'Sends the listed domain names to AlienVault OTX' if otx_ready else 'Add an OTX API key in Settings first' }}">
         Check with OTX
       </button>
@@ -22,6 +21,41 @@
     <a class="button ghost" href="/threat-scan">Run threat scan</a>
   </div>
 </header>
+
+<section class="panel dns-update" aria-label="Update DNS history">
+  <form hx-post="/jobs/domain_update" hx-swap="none" hx-disabled-elt="find button">
+    <button class="primary" type="submit"{% if updating %} disabled{% endif %}>
+      {% if updating %}Updating domains&hellip;{% else %}Update domains{% endif %}
+    </button>
+    <label class="check">
+      <input type="checkbox" name="elevated" value="1"{% if updating %} disabled{% endif %}>
+      Include Sysmon <span class="muted small">24 hours &middot; admin prompt</span>
+    </label>
+    <span class="muted small dns-time">
+      {% if stats.last_scan %}Last completed DNS check &middot; {{ stats.last_scan|when }}{% else %}No completed DNS checks{% endif %}
+    </span>
+  </form>
+  <p class="muted small">Update domains checks requester signatures and eligible Windows packages.
+    Select <strong>Include Sysmon</strong> to collect new apps and query times.
+    Click an app to see its history and signature check time. No full scan runs.</p>
+  {% if update %}
+  <div role="status" aria-live="polite" class="dns-result"
+       {% if updating %}hx-get="/domains/update/status" hx-trigger="every 1s" hx-swap="none"{% endif %}>
+    {% if updating %}
+      <span class="pill run">In progress</span> {{ update.message or 'Starting the DNS worker…' }}
+    {% elif update.state in ['failed','cancelled'] %}
+      <span class="pill fail">{{ update.state|capitalize }}</span>
+      {{ update.error or update.message or 'Domain update interrupted.' }}
+    {% else %}
+      <span class="pill {{ 'ok' if update.state == 'done' else 'warn' }}">
+        {{ 'Completed' if update.state == 'done' else 'Partial' }}
+      </span>
+      <span>{{ update.message }}</span>
+    {% endif %}
+    {% if update.finished_at %}<span class="muted small">{{ update.finished_at|when }}</span>{% endif %}
+  </div>
+  {% endif %}
+</section>
 
 {% if otx_active and otx_active['state'] in ['queued', 'running', 'cancel_requested'] %}
 <div class="banner warn">{{ otx_active['message'] or 'asking OTX…' }}</div>
@@ -46,9 +80,7 @@
   <div class="card">
     <span class="card-label">OTX checked</span>
     <span class="card-value">{{ stats['otx_checked'] }}</span>
-    <span class="card-sub">
-      {% if stats['last_scan'] %}last DNS scan {{ stats['last_scan']|age }}{% else %}no DNS scan yet{% endif %}
-    </span>
+    <span class="card-sub">cached reputation checks</span>
   </div>
 </section>
 
@@ -69,10 +101,12 @@
     <span class="muted small">{{ rows|length }} shown</span>
   </div>
   {% if rows %}
+  <div class="dns-history" role="region" aria-label="DNS history" tabindex="0">
   <table class="grid sortable">
     <thead>
       <tr>
         <th>Domain</th><th>First seen</th><th>Last seen</th>
+        <th>Last recorded app</th>
         <th>Resolved IPs</th><th>Feed match</th><th>OTX</th><th>Reputation</th><th></th>
       </tr>
     </thead>
@@ -80,9 +114,23 @@
       {% for row in rows %}
       {% set otx = row['otx'] %}
       <tr>
-        <td class="mono small strong">{{ row['name'] }}</td>
+        <td class="mono small strong break" data-domain-cell>
+          <button type="button" class="domain-action" data-domain="{{ row['name'] }}"
+                  aria-controls="domain-lookups" aria-expanded="false"
+                  title="Click or right-click for reputation checks">{{ row['name'] }} <span aria-hidden="true">⋯</span></button>
+        </td>
         <td class="muted nowrap small">{{ row['first_seen']|age }}</td>
         <td class="muted nowrap small">{{ row['last_seen']|age }}</td>
+        <td class="small">
+          {% if row['app'] %}
+          <a class="link break" href="/domains/requests?name={{ row['name']|urlencode }}"
+             title="View all recorded requests for {{ row['name'] }}">{{ row['app'] }} &rsaquo;</a>
+          <div class="muted nowrap">{{ row['requested_at']|when }}</div>
+          {{ signature(row) }}
+          {% else %}
+          <span class="muted" title="No saved Sysmon event with an app and query time">Not recorded</span>
+          {% endif %}
+        </td>
         <td class="small">
           {% for item in row['ips'][:3] %}
           <div>
@@ -101,7 +149,9 @@
             {{ hit['source'] }}
           </span>
           {% endfor %}
-          {% if not row['intel'] %}<span class="muted small">unknown</span>{% endif %}
+          {% if row['url_context'] %}
+          <span class="pill" title="A feed listed a URL on this host. DNS cannot show which page was visited.">URL evidence</span>
+          {% elif not row['intel'] %}<span class="muted small">unknown</span>{% endif %}
         </td>
         <td>
           {% if otx %}
@@ -138,7 +188,7 @@
               <button class="ghost small" type="submit">Check VT</button>
             </form>
             {% endif %}
-            <a class="link small" target="_blank" rel="noopener"
+            <a class="link small" target="_blank" rel="noopener noreferrer"
                href="https://talosintelligence.com/reputation_center/lookup?search={{ row['name']|urlencode }}">Talos</a>
           </div>
         </td>
@@ -154,18 +204,30 @@
       {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="empty">
-    No DNS history for this window. The threat scan fills it from the Windows resolver cache;
-    press "Run threat scan" first. The cache only contains recently resolved names.
+    {% if query %}No domains match this filter.{% else %}No DNS history for this window.{% endif %}
+    Select Update domains to collect local names or choose
+    All to include older history.
   </p>
   {% endif %}
 </section>
 
 <p class="muted small">
+  Click or right-click a domain to check its reputation. URL evidence alone does not establish a visit.
   "Feed match" compares the domain (and its parent domains) with the indicators already stored
   from OTX, ThreatFox and Feodo. "OTX" is a direct lookup you request; those domain names are
   sent to AlienVault and the answer is cached for a day or a week. Nothing is looked up
   automatically.
 </p>
+<div id="domain-lookups" popover="auto" role="group" aria-label="Domain reputation">
+  <strong class="mono break"></strong>
+  <span class="small muted">Only the selected service receives this domain.</span>
+  <a class="link" target="_blank" rel="noopener noreferrer" data-talos>Check Cisco Talos ↗</a>
+  <a class="link" target="_blank" rel="noopener noreferrer" data-vt>Check VirusTotal ↗</a>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="/static/domains.js?v={{ version }}" defer></script>
 {% endblock %}

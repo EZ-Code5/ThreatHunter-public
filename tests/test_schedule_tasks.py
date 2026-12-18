@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 from fastapi.testclient import TestClient
 from hth import config, db
@@ -12,6 +14,44 @@ from hth.security.session import SecurityContext
 TOKEN = "schedule-token-0123456789abcdef012"
 PORT = 8765
 CSRF = SecurityContext(token=TOKEN, port=PORT).csrf_token
+
+
+@pytest.mark.parametrize("spec", taskscheduler.SPECS, ids=lambda spec: spec.kind)
+def test_launcher_is_independent_of_working_directory(spec, tmp_path):
+    from hth.integration import shellmenu
+
+    # Help exercises Windows argument parsing and imports without running any job.
+    command = taskscheduler.build_command(spec)
+    assert command.endswith(f'scheduled {spec.args[0]}')
+    assert shellmenu.build_command().split(' check --path')[0] == command.split(' scheduled ')[0]
+    result = subprocess.run(
+        command + " --help", cwd=tmp_path, capture_output=True, timeout=15,
+        creationflags=subprocess.CREATE_NO_WINDOW,
+    )
+    assert result.returncode == 0, result.stderr
+    assert b"scheduled" in result.stdout
+
+
+@pytest.mark.parametrize("name,kind", [("audit", "audit"), ("scan", "threatscan"), ("feeds", "feeds")])
+def test_scheduled_attempts_are_distinct_from_manual_jobs(name, kind, monkeypatch, tmp_path):
+    from hth import cli
+    from hth.core import jobs
+    from hth.core.models import CollectorResult
+
+    monkeypatch.setattr(config, "PATHS", config.Paths(tmp_path))
+    monkeypatch.setattr(jobs, "load_handlers", lambda: {kind: lambda ctx, p: CollectorResult()})
+    monkeypatch.setattr(jobs, "_notify_digest", lambda *_: None)
+    assert cli.main(["scheduled", name]) == 0
+    with db.session() as connection:
+        first = connection.execute("SELECT * FROM jobs").fetchone()
+        assert first["kind"] == kind and first["scheduled"] == 1
+        failed = jobs.create_job(connection, kind, scheduled=True)
+        connection.execute("UPDATE jobs SET state='failed' WHERE id=?", (failed,))
+        manual = jobs.create_job(connection, kind)
+        connection.execute("UPDATE jobs SET state='done',finished_at='manual' WHERE id=?", (manual,))
+        row = next(t for t in taskscheduler.rows(connection) if t["kind"] == kind)
+        assert row["attempt"]["state"] == "failed"
+        assert row["last_run"] == first["finished_at"] and row["last_run"]
 
 
 @pytest.fixture()
@@ -119,6 +159,64 @@ def test_settings_page_lists_both_tasks(authed):
     assert "Save time" in body
     assert "Enable" in body
     assert "\\HomeThreatHunter\\Nightly audit" in body
+
+
+def test_windows_result_json_preserves_the_outer_container(monkeypatch):
+    from hth.core.winapi import runner
+
+    payload = '{"tasks":[{"name":"Nightly audit","result":1}]}'
+    monkeypatch.setattr(runner, "run_powershell", lambda *a, **kw: payload)
+    assert taskscheduler.windows_status()[0]["name"] == "Nightly audit"
+    payload = 'Warning\n[{"name":"Nightly audit"}]'
+    assert runner.run_powershell_json("test") == [{"name": "Nightly audit"}]
+
+
+def test_windows_results_are_on_demand_and_separate_from_app_jobs(authed, monkeypatch):
+    calls = []
+
+    def status(script, timeout):
+        calls.append(script)
+        return {"tasks": [
+            {"name": "Nightly audit", "state": "Ready", "result": 0x800710E0},
+            {"name": "Quick threat scan", "state": "Ready", "result": 0x41303},
+            {"name": "Feed update", "state": "Ready", "result": 1},
+            {"name": "another app", "state": "Ready", "result": 0},
+        ]}
+
+    monkeypatch.setattr(taskscheduler, "run_powershell_json", status)
+    assert "Check Windows results" in authed.get("/settings").text and not calls
+    body = authed.get("/settings/schedule/status").text
+    assert len(calls) == 1 and "Get-ScheduledTaskInfo" in calls[0]
+    assert "request refused (0x800710E0)" in body and "has not run" in body
+    assert "0x00000001" in body and "another app" not in body
+    monkeypatch.setattr(taskscheduler, "run_powershell_json", lambda *a, **kw: None)
+    assert "unavailable" in authed.get("/settings/schedule/status").text
+
+
+def test_repair_only_replaces_the_selected_old_registration(authed, fake_schtasks):
+    with db.session() as connection:
+        taskscheduler.create_all(connection)
+        connection.execute("UPDATE scheduled_tasks SET command='old launcher'")
+    fake_schtasks.clear()
+    assert "Repair launcher" in authed.get("/settings").text
+    response = authed.post(
+        "/settings/schedule/task/save",
+        data={"kind": "audit", "time": "02:00"},
+        headers={"x-hth-csrf": CSRF},
+    )
+    assert "repaired" in response.headers["hx-redirect"]
+    assert len(fake_schtasks) == 1 and "/create" in fake_schtasks[0]
+    with db.session() as connection:
+        rows = taskscheduler.rows(connection)
+        assert {r["kind"] for r in rows if r["needs_repair"]} == {"feeds", "threatscan"}
+        assert connection.execute("SELECT kind FROM actions").fetchone()[0] == "repair_background_launcher"
+
+
+def test_recovery_failure_is_visible(conn, monkeypatch):
+    monkeypatch.setattr(taskscheduler, "run_command",
+                        lambda argv, timeout: "SUCCESS" if "/create" in argv else None)
+    ok, error = taskscheduler.create_one(conn, taskscheduler.find_spec("feeds"))
+    assert not ok and "missed-start recovery" in error
 
 
 def test_enable_a_task_from_the_settings_page(authed, monkeypatch):

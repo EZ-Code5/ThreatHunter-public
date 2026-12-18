@@ -62,11 +62,12 @@ def test_otx_parses_pulses_and_context():
     assert not any(item.value.startswith("192.168") for item in indicators)
 
 
-def test_otx_stops_on_error_response():
+def test_otx_reports_http_error():
     otx = AlienVaultOTX(
         "key", client=client(lambda request: httpx.Response(500)), limiter=fast()
     )
-    assert otx.fetch() == []
+    with pytest.raises(RuntimeError, match="HTTP 500"):
+        otx.fetch()
 
 
 def test_otx_without_key_is_inert():
@@ -118,6 +119,16 @@ def test_threatfox_requires_ok_status():
         client=client(lambda request: httpx.Response(200, json={"query_status": "maintenance"})),
         limiter=fast(),
     )
+    with pytest.raises(RuntimeError, match="invalid data"):
+        fox.fetch()
+
+
+def test_threatfox_no_results_is_a_valid_empty_feed():
+    fox = ThreatFox(
+        "key",
+        client=client(lambda request: httpx.Response(200, json={"query_status": "no_results"})),
+        limiter=fast(),
+    )
     assert fox.fetch() == []
 
 
@@ -137,14 +148,15 @@ def test_threatfox_sends_a_json_body():
     assert captured["auth"] == "secret"
 
 
-def test_threatfox_reports_no_json_as_empty(conn):
+def test_threatfox_reports_no_json_as_an_error():
     """A 'no_json' answer must not look like a healthy empty feed."""
     fox = ThreatFox(
         "key",
         client=client(lambda request: httpx.Response(200, json={"query_status": "no_json", "data": ""})),
         limiter=fast(),
     )
-    assert fox.fetch() == []
+    with pytest.raises(RuntimeError, match="invalid data"):
+        fox.fetch()
 
 
 def test_feodo_parses_blocklist():
@@ -160,6 +172,60 @@ def test_feodo_parses_blocklist():
     assert indicators[0].value == "5.6.7.8"
     assert indicators[0].confidence == 90
     assert indicators[0].context == "Dridex"
+
+
+def _raise_connect(request):
+    raise httpx.ConnectError("no route")
+
+
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (_raise_connect, "transport error"),
+        (lambda request: httpx.Response(403), "authentication failed"),
+        (lambda request: httpx.Response(410), "HTTP 410"),
+        (lambda request: httpx.Response(200, text="<html>"), "invalid data"),
+        (lambda request: httpx.Response(200, json={"not": "a list"}), "invalid data"),
+    ],
+)
+def test_feodo_errors_are_distinguished_without_the_key(handler, reason):
+    feodo = FeodoTracker("secret-feed-key", client=client(handler), limiter=fast())
+    with pytest.raises(RuntimeError, match=reason) as exc:
+        feodo.fetch()
+    assert "secret-feed-key" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (_raise_connect, "transport error"),
+        (lambda request: httpx.Response(403), "authentication failed"),
+        (lambda request: httpx.Response(200, json={"query_status": "illegal_auth_key"}),
+         "authentication failed"),
+        (lambda request: httpx.Response(200, text="<html>"), "invalid data"),
+    ],
+)
+def test_threatfox_errors_are_distinguished_without_the_key(handler, reason):
+    fox = ThreatFox("secret-feed-key", client=client(handler), limiter=fast())
+    with pytest.raises(RuntimeError, match=reason) as exc:
+        fox.fetch()
+    assert "secret-feed-key" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("handler", "reason"),
+    [
+        (_raise_connect, "transport error"),
+        (lambda request: httpx.Response(401), "authentication failed"),
+        (lambda request: httpx.Response(200, text="<html>"), "invalid data"),
+        (lambda request: httpx.Response(200, json={"results": "not a list"}), "invalid data"),
+    ],
+)
+def test_otx_feed_errors_are_distinguished_without_the_key(handler, reason):
+    otx = AlienVaultOTX("otx-secret-key", client=client(handler), limiter=fast())
+    with pytest.raises(RuntimeError, match=reason) as exc:
+        otx.fetch()
+    assert "otx-secret-key" not in str(exc.value)
 
 
 # --------------------------------------------------------------------------
@@ -178,6 +244,29 @@ class FakeProvider:
         if self.boom:
             raise RuntimeError("provider exploded")
         return list(self.items)
+
+
+def test_file_cache_changes_only_for_file_intelligence(conn, monkeypatch):
+    from hth.core import scanstate
+
+    provider = FakeProvider("threatfox", [Indicator("domain", "test.example", "threatfox")])
+    monkeypatch.setattr(update, "_providers", lambda settings: [provider])
+    initial = scanstate.generation(conn)
+
+    def refresh():
+        update.update_all(conn, settings={})
+        return scanstate.generation(conn) - initial
+
+    assert refresh() == refresh() == 0
+    provider.items = [Indicator("sha256", SHA, "threatfox", confidence=50)]
+    assert refresh() == refresh() == 1
+    provider.items = [Indicator("sha256", SHA, "threatfox", confidence=80)]
+    assert refresh() == 2
+    conn.execute("UPDATE indicators SET expires_at='2000' WHERE type='sha256'")
+    assert refresh() == 3  # revival
+    provider.items = []
+    conn.execute("UPDATE indicators SET expires_at='2000' WHERE type='sha256'")
+    assert refresh() == 4  # removal
 
 
 def test_update_all_records_status_and_stores(conn, monkeypatch):
@@ -222,6 +311,27 @@ def test_update_all_does_not_wipe_cache_on_failure(conn, monkeypatch):
     update.update_all(conn, settings={})
 
     assert counts(conn) == {"sha256": 1}, "a failed refresh must not remove cached indicators"
+
+
+def test_update_all_stores_a_categorised_feed_error_and_continues(conn, monkeypatch):
+    from hth.intel.openphish import OpenPhish
+
+    failing = OpenPhish(
+        client=client(lambda request: httpx.Response(403)),
+        limiter=fast(),
+    )
+    ok = FakeProvider("threatfox", [Indicator("domain", "kept.example", "threatfox")])
+    monkeypatch.setattr(update, "_providers", lambda settings: [failing, ok])
+
+    summary = update.update_all(conn, settings={"indicator_max_age_days": 30})
+    assert [result.status for result in summary.results] == ["error", "ok"]
+    assert "authentication failed" in (summary.results[0].error or "")
+    row = conn.execute(
+        "SELECT status, last_error FROM sources WHERE name = 'openphish'"
+    ).fetchone()
+    assert row["status"] == "error"
+    assert "authentication failed" in row["last_error"]
+    assert counts(conn) == {"domain": 1}
 
 
 @pytest.mark.parametrize("value,expected", [(100, 100), (0, 0), (None, 50), ("bogus", 50), (250, 100)])

@@ -38,7 +38,7 @@ class FeodoTracker:
         return bool(self.auth_key)
 
     def fetch(self) -> list[Indicator]:
-        """Return the current C2 list. Never raises."""
+        """Return the current C2 list. Raises a sanitised error on failure."""
         if not self.auth_key:
             return []
 
@@ -47,17 +47,26 @@ class FeodoTracker:
             response = self.retry.call(
                 lambda: self.client.get(BASE_URL, headers={"Auth-Key": self.auth_key})
             )
-        except httpx.HTTPError:
-            return []
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                f"Feodo transport error ({type(exc).__name__})"
+            ) from None
+        if response.status_code in (401, 403):
+            raise RuntimeError(
+                f"Feodo authentication failed (HTTP {response.status_code}). "
+                "Check the abuse.ch key."
+            )
         if response.status_code != 200:
-            return []
+            raise RuntimeError(f"Feodo feed returned HTTP {response.status_code}")
         try:
             payload = response.json()
         except ValueError:
-            return []
+            raise RuntimeError("Feodo returned invalid data (unreadable JSON)") from None
+        if not isinstance(payload, list):
+            raise RuntimeError("Feodo returned invalid data (expected a JSON list)")
 
         out: list[Indicator] = []
-        for entry in payload if isinstance(payload, list) else []:
+        for entry in payload:
             if not isinstance(entry, dict):
                 continue
             ip = str(entry.get("ip_address") or "")

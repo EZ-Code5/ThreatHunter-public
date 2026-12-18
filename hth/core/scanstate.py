@@ -4,9 +4,9 @@ Incremental scanning keys on path + size + mtime, which is what makes a repeat
 scan cheap. The catch: a new threat feed or a new YARA pack must be applied to
 files that have not changed, or the new intelligence is inert.
 
-Whenever the intelligence changes, :func:`bump` increments a counter. Cache rows
+When file matches change, :func:`bump` increments a counter. Cache rows
 carry the generation they were produced under, and a scan re-inspects anything
-older. One full scan after a feed update, then back to incremental.
+older. Replaying a feed or updating only network indicators keeps cached work.
 """
 
 from __future__ import annotations

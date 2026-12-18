@@ -39,6 +39,7 @@ def prune(
             finding_cutoff,
         ),
         ("dns_history", "DELETE FROM dns_history WHERE last_seen < ?", finding_cutoff),
+        ("dns_requests", "DELETE FROM dns_requests WHERE requested_at < ?", telemetry_cutoff),
         ("intel_lookups", "DELETE FROM intel_lookups WHERE checked_at < ?", finding_cutoff),
         ("cis_history", "DELETE FROM cis_history WHERE checked_at < ?", finding_cutoff),
         ("net_endpoints", "DELETE FROM net_endpoints WHERE last_seen < ?", finding_cutoff),
@@ -50,7 +51,7 @@ def prune(
         ),
         (
             "jobs",
-            "DELETE FROM jobs WHERE state IN ('done','failed','cancelled')"
+            "DELETE FROM jobs WHERE state IN ('done','partial','failed','cancelled')"
             " AND finished_at IS NOT NULL AND finished_at < ?",
             telemetry_cutoff,
         ),
@@ -58,6 +59,10 @@ def prune(
     for name, sql, cutoff in statements:
         cursor = conn.execute(sql, (cutoff,))
         removed[name] = int(cursor.rowcount or 0)
+    removed["dns_signatures"] = conn.execute(
+        "DELETE FROM dns_signatures WHERE NOT EXISTS"
+        " (SELECT 1 FROM dns_requests WHERE image = dns_signatures.image)"
+    ).rowcount
     orphan_steps = conn.execute(
         "DELETE FROM job_steps WHERE job_id NOT IN (SELECT id FROM jobs)"
     )

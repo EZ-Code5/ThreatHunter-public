@@ -272,6 +272,12 @@ def test_scan_stamps_findings_with_its_run(conn, monkeypatch, tmp_path):
     assert len(result.findings) == 1
     run_id = conn.execute("SELECT MAX(id) FROM scan_runs").fetchone()[0]
     assert result.findings[0].scan_ref == run_id
+    assert conn.execute(
+        "SELECT expected_findings FROM scan_runs WHERE id=?", (run_id,)
+    ).fetchone()[0] == len(result.findings)
+    assert conn.execute(
+        "SELECT COUNT(*) FROM scan_file_hits WHERE scan_id=?", (run_id,)
+    ).fetchone()[0] == 1
 
     ingest(conn, result.findings)
     stored = conn.execute("SELECT scan_id FROM findings").fetchone()[0]

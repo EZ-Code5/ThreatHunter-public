@@ -5,8 +5,8 @@ runs the full audit and a quick threat scan, in that order. Every stage and its
 current substep are written to ``job_steps`` so the dashboard can show a detailed
 progress panel instead of a single line.
 
-It stays unelevated. The elevated audit, home-network scan, OTX/HIBP lookups and
-the 36 MB driver database remain separate, explicit actions.
+The elevated variant runs the same stages. The home-network scan, OTX/HIBP
+lookups and driver database remain separate, explicit actions.
 """
 
 from __future__ import annotations
@@ -107,17 +107,21 @@ def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> Collecto
                 stage = COLLECTORS["connections"](ctx, {})
             else:
                 stage = COLLECTORS["threatscan"](ctx, {"mode": "quick"})
+            if ctx.publish_stage is not None:
+                ctx.publish_stage(stage.findings)
             result.extend(stage)
             if job_id is not None:
                 from ..core import jobs
 
                 summary = f"{stage.items} item(s), {len(stage.findings)} finding(s)"
+                if stage.unavailable:
+                    summary = f"{summary} · {' · '.join(stage.unavailable)}"
                 jobs.finish_step(
                     ctx.conn,
                     job_id,
                     key,
-                    state="done",
-                    message=f"{last_message}; {summary}" if last_message else summary,
+                    state="partial" if stage.unavailable else "done",
+                    message=summary if stage.unavailable or not last_message else f"{last_message}; {summary}",
                 )
         except JobCancelled:
             if job_id is not None:

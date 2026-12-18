@@ -51,3 +51,40 @@ def test_urlhaus_bad_status_is_an_error():
     provider = URLhaus("secret", client=client_for("gone", status=410))
     with pytest.raises(RuntimeError, match="HTTP 410"):
         provider.fetch()
+
+
+def test_transport_then_throttle_share_one_retry_budget():
+    from hth.intel.base import RetryPolicy
+
+    attempts = []
+
+    def request(req):
+        attempts.append(req)
+        if len(attempts) == 1:
+            raise httpx.ConnectTimeout("timeout")
+        if len(attempts) == 2:
+            return httpx.Response(429, headers={"Retry-After": "3"})
+        return httpx.Response(200, text=CSV)
+
+    retry = RetryPolicy(sleep=lambda _: None)
+    provider = URLhaus("secret", client=httpx.Client(transport=httpx.MockTransport(request)), retry=retry)
+    assert len(provider.fetch()) == 2 and retry.waits == [2, 3]
+
+
+def test_transport_failure_never_exposes_key():
+    from hth.intel.base import RetryPolicy
+
+    def request(req):
+        raise httpx.ReadTimeout(str(req.url))
+
+    retry = RetryPolicy(sleep=lambda _: None)
+    provider = URLhaus("secret", client=httpx.Client(transport=httpx.MockTransport(request)), retry=retry)
+    with pytest.raises(RuntimeError, match="ReadTimeout") as exc:
+        provider.fetch()
+    assert "secret" not in str(exc.value) and retry.waits == [2, 4]
+
+
+@pytest.mark.parametrize("status,reason", [(200, "invalid hostfile"), (403, "authentication")])
+def test_invalid_export_is_not_a_success(status, reason):
+    with pytest.raises(RuntimeError, match=reason):
+        URLhaus("secret", client=client_for("access denied", status)).fetch()

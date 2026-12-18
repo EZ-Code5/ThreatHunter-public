@@ -17,6 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from . import scanstate
 from .findings import make_dedupe_key, utcnow
 from .models import RawFinding
 
@@ -56,6 +57,10 @@ def add(conn: Any, kind: str, value: str, note: str = "") -> int:
     canonical = normalize(kind, value)
     if canonical is None:
         raise ValueError(f"not a valid {kind}: {value}")
+    if kind in {"hash", "path"} and not conn.execute(
+        "SELECT 1 FROM watchlist WHERE kind = ? AND value = ?", (kind, canonical)
+    ).fetchone():
+        scanstate.bump(conn)
     conn.execute(
         "INSERT INTO watchlist (kind, value, note, created_at) VALUES (?, ?, ?, ?)"
         " ON CONFLICT(kind, value) DO UPDATE SET note = excluded.note",
@@ -68,6 +73,10 @@ def add(conn: Any, kind: str, value: str, note: str = "") -> int:
 
 
 def remove(conn: Any, watch_id: int) -> bool:
+    if conn.execute(
+        "SELECT 1 FROM watchlist WHERE id = ? AND kind IN ('hash','path')", (watch_id,)
+    ).fetchone():
+        scanstate.bump(conn)
     cursor = conn.execute("DELETE FROM watchlist WHERE id = ?", (watch_id,))
     return bool(cursor.rowcount)
 

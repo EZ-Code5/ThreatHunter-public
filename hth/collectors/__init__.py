@@ -45,11 +45,13 @@ def update_feeds(ctx: CollectorContext, params: dict) -> CollectorResult:
         if feed.status == "error":
             result.unavailable.append(f"{feed.name}: {feed.error or 'failed'}")
         elif feed.status == "not_configured":
-            result.unavailable.append(f"{feed.name}: not configured")
+            result.notes.append(f"{feed.name}: not configured")
         else:
             result.notes.append(f"{feed.name}: {feed.count} indicators")
     if summary.expired:
         result.notes.append(f"expired {summary.expired} old indicators")
+    if not summary.ok and not result.unavailable:
+        result.unavailable.append("No enabled feed is configured")
     return result
 
 
@@ -103,6 +105,7 @@ COLLECTORS: dict[str, CollectorFn] = {
     "changewatch": changewatch.run,
     "filecheck": filecheck.run,
     "threatscan": threatscan.run,
+    "domain_update": threatscan.update_domains,
     "feeds": update_feeds,
     "yara_update": update_yara,
     "driver_intel": driver_intel.run,
@@ -134,6 +137,7 @@ COLLECTOR_LABELS: dict[str, str] = {
     "changewatch": "Change watcher",
     "filecheck": "File checker",
     "threatscan": "Threat scan",
+    "domain_update": "Update domains",
     "feeds": "Threat-intel feeds",
     "yara_update": "YARA rule pack",
     "driver_intel": "Known-vulnerable driver database",
@@ -172,13 +176,26 @@ AUDIT_SEQUENCE: tuple[str, ...] = (
 
 def run_audit(ctx: CollectorContext, params: dict) -> CollectorResult:
     """Run every collector in sequence, isolating individual failures."""
+    from ..core.jobs import JobCancelled
+
     result = CollectorResult()
     for kind in AUDIT_SEQUENCE:
+        if ctx.cancel_requested and ctx.cancel_requested():
+            raise JobCancelled()
         try:
-            result.extend(COLLECTORS[kind](ctx, params))
+            part = COLLECTORS[kind](ctx, params)
+            state = "unavailable" if part.unavailable else "done"
+        except JobCancelled:
+            raise
         except Exception as exc:  # noqa: BLE001 - one broken module must not stop the audit
-            result.unavailable.append(f"{COLLECTOR_LABELS.get(kind, kind)} failed: {exc}")
-            ctx.note(f"{kind} failed: {exc}")
+            state = "failed"
+            part = CollectorResult(unavailable=[f"{COLLECTOR_LABELS[kind]} failed: {exc}"])
+        result.extend(part)
+        if ctx.job_id is not None:
+            ctx.conn.execute(
+                "INSERT INTO audit_components(job_id,kind,state,items,detail) VALUES(?,?,?,?,?)",
+                (ctx.job_id, kind, state, part.items, " · ".join(part.unavailable)[:1200]),
+            )
 
     from ..core.maintenance import prune
 

@@ -8,7 +8,7 @@ Matching rules that keep false positives down:
 
 * private, loopback, link-local, multicast and reserved IPs are never stored,
 * domains are lower-cased, trailing dots removed, and validated as hostnames,
-* URL indicators also contribute their host as a domain indicator,
+* URL indicators keep host context separate from direct domain indicators,
 * a scan match can only become **High** with confidence >= 70 or two independent
   sources (the same rule the findings engine enforces).
 """
@@ -22,10 +22,11 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import urlsplit
 
 #: Indicator types this application understands.
 HASH_LENGTHS: dict[int, str] = {32: "md5", 40: "sha1", 64: "sha256"}
-TYPE_ORDER = ("sha256", "sha1", "md5", "ipv4", "ipv6", "domain", "url")
+TYPE_ORDER = ("sha256", "sha1", "md5", "ipv4", "ipv6", "domain", "url", "url_host")
 
 _DOMAIN_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
 _HEX_RE = re.compile(r"^[0-9a-f]+$")
@@ -169,10 +170,16 @@ def normalize_value(kind: str, raw: str) -> str | None:
         return None
 
     if kind == "url":
-        lowered = text.lower()
-        if not lowered.startswith(("http://", "https://", "ftp://")):
+        try:
+            parts = urlsplit(text)
+            if parts.scheme not in {"http", "https", "ftp"} or not parts.hostname:
+                return None
+            _ = parts.port  # reject malformed ports
+        except ValueError:
             return None
-        return lowered
+        # Paths, credentials and query strings can be case sensitive.
+        prefix, sep, hostport = parts.netloc.rpartition("@")
+        return parts._replace(netloc=prefix + sep + hostport.lower()).geturl()
 
     return None
 
@@ -195,12 +202,12 @@ def expand(indicator: Indicator) -> list[Indicator]:
         )
     )
     if indicator.type == "url":
-        host = re.sub(r"^[a-z]+://", "", value).split("/")[0].split(":")[0]
+        host = urlsplit(value).hostname or ""
         domain = normalize_value("domain", host)
         if domain:
             out.append(
                 Indicator(
-                    type="domain",
+                    type="url_host",
                     value=domain,
                     source=indicator.source,
                     context=indicator.context,
@@ -296,15 +303,17 @@ class IndicatorMatcher:
     def __init__(self, conn: sqlite3.Connection, *, max_age_days: int = 180) -> None:
         self.hashes: dict[str, list[dict[str, Any]]] = {}
         self.ips: dict[str, list[dict[str, Any]]] = {}
+        self._conn = conn
         self.domains: dict[str, list[dict[str, Any]]] = {}
         self.total = 0
 
         cutoff = (datetime.now(UTC) - timedelta(days=max(1, max_age_days))).isoformat(
             timespec="seconds"
         )
+        self._cutoff = cutoff
         for row in conn.execute(
             "SELECT type, value, source, context, confidence FROM indicators"
-            " WHERE expires_at IS NULL OR expires_at > ?"
+            " WHERE type NOT IN ('url_host', 'url') AND (expires_at IS NULL OR expires_at > ?)"
             " LIMIT ?",
             (cutoff, MAX_INDICATORS),
         ):
@@ -337,6 +346,18 @@ class IndicatorMatcher:
         if not value:
             return []
         return self.ips.get(value, [])
+
+    def match_url(self, value: str | None) -> list[dict[str, Any]]:
+        """Match a supplied full URL. DNS observations never call this."""
+        url = normalize_value("url", value or "")
+        if not url:
+            return []
+        # Use the existing (type, value) index. DNS scans do not need URL rows in memory.
+        return [dict(row) for row in self._conn.execute(
+            "SELECT source, context, confidence FROM indicators WHERE type = 'url'"
+            " AND value = ? AND (expires_at IS NULL OR expires_at > ?)",
+            (url, self._cutoff),
+        )]
 
     def match_domain(self, value: str | None) -> list[dict[str, Any]]:
         """Exact match, then parent-domain windows (up to four labels)."""

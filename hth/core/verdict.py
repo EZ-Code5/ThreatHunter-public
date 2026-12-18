@@ -50,7 +50,9 @@ def build(
     cis_total: int = 0,
     feeds_total: int = 0,
     feeds_age_hours: float | None = None,
+    feed_problems: int = 0,
     last_audit_days: int | None = None,
+    audit_state: str | None = None,
     stale_hours: float = 24,
 ) -> Verdict:
     """Build the verdict from counts that already exist on the dashboard."""
@@ -60,14 +62,14 @@ def build(
         signals.append(
             (
                 _plural(high, "high-severity finding"),
-                {"label": "Review high findings", "href": "/findings?severity=high"},
+                {"label": "Review high findings", "href": "/findings?severity=high&status=new"},
             )
         )
     elif medium > 0:
         signals.append(
             (
                 _plural(medium, "medium-severity finding"),
-                {"label": "Review findings", "href": "/findings?severity=medium"},
+                {"label": "Review findings", "href": "/findings?severity=medium&status=new"},
             )
         )
     elif waiting > 0:
@@ -93,7 +95,12 @@ def build(
             )
         )
 
-    if feeds_total == 0:
+    if feed_problems:
+        signals.append((
+            _plural(feed_problems, "failed or stale feed"),
+            {"label": "Review feeds", "href": "/threat-scan"},
+        ))
+    elif feeds_total == 0:
         signals.append(
             (
                 "no threat feeds yet",
@@ -108,7 +115,11 @@ def build(
             )
         )
 
-    if last_audit_days is None:
+    if audit_state in {"partial", "failed", "cancelled", "skipped"}:
+        signals.append(
+            (f"latest audit {audit_state}", {"label": "Review coverage", "href": "#audit-coverage"})
+        )
+    elif last_audit_days is None:
         signals.append(
             (
                 "no full audit has run",

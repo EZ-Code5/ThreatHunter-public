@@ -11,7 +11,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urlencode
@@ -46,7 +46,9 @@ from ..core import (
     actions,
     assistant,
     attack,
+    audits,
     charts,
+    feedhealth,
     guidance,
     hardening,
     humanize,
@@ -64,7 +66,6 @@ from ..core import digest as digest_engine
 from ..core import findings as findings_engine
 from ..core import incidents as incidents_engine
 from ..core import verdict as verdict_engine
-from ..core.findings import utcnow
 from ..intel import domain_reputation, geoip, loldrivers, lookups, virustotal, yaraforge
 from ..intel import indicators as indicator_store
 from ..security import secrets
@@ -131,36 +132,29 @@ PLACEHOLDERS: dict[str, tuple[str, str]] = {}
 
 def _chrome(conn) -> dict[str, Any]:
     """Counts for the persistent top bar and sidebar card."""
-    counts = findings_engine.severity_counts(conn)
-    open_count = sum(counts.values())
-    last_feed = conn.execute("SELECT MAX(last_ok) FROM sources").fetchone()[0]
+    review = findings_engine.review_counts(conn)
+    counts = review["by_severity"]
+    open_count = review["open"]
+    feeds = feedhealth.summary(conn)
     summary = cis.summary(conn)
-    hours = humanize.hours_since(last_feed)
-    if hours is None:
-        feeds_short = "never"
-    elif hours < 1:
-        feeds_short = "now"
-    elif hours < 48:
-        feeds_short = f"{int(hours)}h"
-    else:
-        feeds_short = f"{int(hours // 24)}d"
+    feeds_short = f"{feeds['current']}/{feeds['enabled']}" if feeds["enabled"] else "none"
     ticker = "  ·  ".join(
         [
             f"{open_count} open finding{'s' if open_count != 1 else ''}",
             f"CIS {summary['score']}%",
-            f"feeds {humanize.age(last_feed)}",
+            f"{feeds_short} feeds current",
         ]
     )
     return {
         "open": open_count,
         "high": counts["high"],
         "medium": counts["medium"],
-        "feeds_age": humanize.age(last_feed),
+        "feeds_age": feeds["age"],
         "feeds_short": feeds_short,
         "cis_score": summary["score"],
         "cis_grade": summary["grade"],
         "ticker": ticker,
-        "alert": counts["high"] > 0,
+        "alert": review["awaiting_by_severity"]["high"] > 0,
     }
 
 
@@ -265,9 +259,9 @@ def auth(request: Request, t: str | None = None, next: str | None = None) -> Res
 @router.get("/", response_class=HTMLResponse)
 def dashboard(request: Request) -> HTMLResponse:
     with db.session() as conn:
-        counts = findings_engine.severity_counts(conn)
-        recent = findings_engine.list_findings(conn, limit=15)
-        recent = [row for row in recent if row["status"] not in {"resolved", "false_positive"}][:10]
+        review = findings_engine.review_counts(conn)
+        counts = review["by_severity"]
+        recent = findings_engine.list_findings(conn, status="open", limit=10)
         job_rows = jobs.recent_jobs(conn, limit=6)
         active = jobs.active_job(conn)
         persistence_stats = persistence_collector.store.stats(conn)
@@ -278,17 +272,11 @@ def dashboard(request: Request) -> HTMLResponse:
         last_job = conn.execute(
             "SELECT * FROM jobs WHERE state = 'done' ORDER BY id DESC LIMIT 1"
         ).fetchone()
-        last_audit = conn.execute(
-            "SELECT finished_at FROM jobs WHERE kind = 'audit' AND state = 'done'"
-            " ORDER BY id DESC LIMIT 1"
-        ).fetchone()
-        recent_new = conn.execute(
-            "SELECT COUNT(*) FROM findings WHERE status = 'new' AND first_seen >= ?",
-            ((datetime.now(UTC) - timedelta(hours=24)).isoformat(timespec="seconds"),),
-        ).fetchone()[0]
+        last_audit = audits.latest(conn)
+        attempt = audits.latest(conn, complete=False)
+        coverage = audits.components(conn, attempt)
         cis_summary = cis.summary(conn)
         intel = _intel_status(conn)
-        waiting = conn.execute("SELECT COUNT(*) FROM findings WHERE status = 'new'").fetchone()[0]
         defender_state = defender_action.status(conn)
         cis_history = cis.history(conn, limit=14)
         cis_spark = charts.sparkline(
@@ -308,14 +296,16 @@ def dashboard(request: Request) -> HTMLResponse:
             stale_days = None
 
     verdict = verdict_engine.build(
-        high=counts["high"],
-        medium=counts["medium"],
-        waiting=waiting,
+        high=review["awaiting_by_severity"]["high"],
+        medium=review["awaiting_by_severity"]["medium"],
+        waiting=review["awaiting_review"],
         cis_score=cis_summary["score"],
         cis_total=cis_summary["total"],
         feeds_total=intel["total"],
         feeds_age_hours=intel["age_hours"],
+        feed_problems=len(intel["problems"]),
         last_audit_days=stale_days,
+        audit_state=attempt["state"] if attempt else None,
     )
 
     return _render(
@@ -333,10 +323,13 @@ def dashboard(request: Request) -> HTMLResponse:
         settings=settings,
         last_job=last_job,
         labels=COLLECTOR_LABELS,
-        recent_new=recent_new,
+        review=review,
         cis=cis_summary,
         intel=intel,
         verdict=verdict,
+        last_audit=last_audit,
+        audit_attempt=attempt,
+        audit_components=coverage,
         defender_state=defender_state,
         map_view=map_view,
         map_rows=map_rows,
@@ -435,8 +428,11 @@ def findings_page(
     module: str | None = None,
     status: str | None = None,
     q: str | None = None,
-    days: int | None = None,
+    days: str | None = None,
+    offset: int = 0,
 ) -> HTMLResponse:
+    if not 0 <= offset <= 2**63 - 1:
+        return _redirect("/findings", error="Invalid page offset")
     with db.session() as conn:
         limit = int(config.get_setting(conn, "rows_per_page", 100))
         try:
@@ -446,11 +442,14 @@ def findings_page(
                 module=module,
                 status=status,
                 query=q,
-                days=days,
-                limit=limit,
+                days=days or None,
+                limit=limit + 1,
+                offset=offset,
             )
         except ValueError as exc:
             return _redirect("/findings", error=str(exc))
+        more = len(rows) > limit
+        rows = rows[:limit]
         modules = [row["module"] for row in conn.execute("SELECT DISTINCT module FROM findings")]
         counts = findings_engine.severity_counts(conn)
         settings = config.all_settings(conn)
@@ -458,6 +457,9 @@ def findings_page(
         request,
         "findings.html",
         page="findings",
+        previous_url=("/findings?" + request.url.include_query_params(offset=max(0, offset - limit)).query
+                      if offset else None),
+        next_url="/findings?" + request.url.include_query_params(offset=offset + limit).query if more else None,
         rows=rows,
         counts=counts,
         severity=severity or "",
@@ -499,7 +501,7 @@ def export_findings(
     module: str | None = None,
     status: str | None = None,
     q: str | None = None,
-    days: int | None = None,
+    days: str | None = None,
     format: str = "csv",
 ) -> Response:
     """CSV or JSON export of the findings currently in view."""
@@ -514,7 +516,7 @@ def export_findings(
                 module=module,
                 status=status,
                 query=q,
-                days=days,
+                days=days or None,
                 limit=100_000,
             )
         except ValueError as exc:
@@ -946,11 +948,9 @@ def set_finding_status(finding_id: int, status: str = Form(...)) -> Response:
 def triage_page(request: Request) -> HTMLResponse:
     with db.session() as conn:
         groups = findings_engine.triage_groups(conn)
-        counts = findings_engine.severity_counts(conn)
+        counts = findings_engine.review_counts(conn)["awaiting_by_severity"]
         settings = config.all_settings(conn)
-        total = conn.execute(
-            "SELECT COUNT(*) FROM findings WHERE status = 'new'"
-        ).fetchone()[0]
+        total = sum(counts.values())
     return _render(
         request,
         "triage.html",
@@ -1121,10 +1121,7 @@ def persistence_page(request: Request, location: str | None = None) -> HTMLRespo
                 "SELECT DISTINCT location FROM persistence_entries ORDER BY location"
             )
         ]
-        last_scan = conn.execute(
-            "SELECT * FROM jobs WHERE kind IN ('persistence','audit') AND state = 'done'"
-            " ORDER BY id DESC LIMIT 1"
-        ).fetchone()
+        last_scan = audits.last_collection(conn, "persistence")
         disabled = conn.execute(
             "SELECT COUNT(*) FROM persistence_entries WHERE disabled_action_id IS NOT NULL"
         ).fetchone()[0]
@@ -1185,6 +1182,9 @@ def start_job(kind: str, elevated: str | None = Form(None)) -> Response:
         jobs.queue_and_spawn(kind, elevated=bool(elevated))
     except ValueError as exc:
         return _redirect("/", error=str(exc))
+    if kind == "domain_update":
+        # Stay on the same time window and filter while the DNS worker finishes.
+        return Response(status_code=204, headers={"HX-Refresh": "true"})
     label = COLLECTOR_LABELS.get(kind, kind)
     suffix = " (a UAC prompt will appear)" if elevated else ""
     return _redirect("/", notice=f"Started: {label}{suffix}.")
@@ -1307,6 +1307,8 @@ async def import_settings(
             f"{counts['settings']} setting(s), {counts['allowlist']} allow-list entr(ies), "
             f"{counts['watchlist']} watchlist entr(ies), "
             f"{counts['triage']} triage decision(s)."
+            + (f" Skipped {counts['skipped_resolutions']} older resolution(s) of unknown origin."
+               if counts.get("skipped_resolutions") else "")
         ),
     )
 
@@ -1572,10 +1574,7 @@ def changes_page(request: Request) -> HTMLResponse:
             if row["status"] == "new"
         ]
         extra = [root.path for root in changewatch.extra_roots(conn)]
-        last_scan = conn.execute(
-            "SELECT * FROM jobs WHERE kind IN ('changewatch','audit') AND state = 'done'"
-            " ORDER BY id DESC LIMIT 1"
-        ).fetchone()
+        last_scan = audits.last_collection(conn, "changewatch")
     return _render(
         request,
         "changes.html",
@@ -1805,23 +1804,14 @@ def threat_scan_page(request: Request) -> HTMLResponse:
     )
 
 
-FEED_STALE_HOURS = 24
-
-
 def _intel_status(conn) -> dict[str, Any]:
     """Indicator count and freshness, with the age that the UI displays."""
-    from ..core import humanize
-
     counts = indicator_store.counts(conn)
     total = sum(counts.values())
     per_source = {
         row["source"]: int(row["n"])
         for row in conn.execute("SELECT source, COUNT(*) AS n FROM indicators GROUP BY source")
     }
-    rows = list(conn.execute("SELECT name, status, last_ok FROM sources"))
-    configured = [row for row in rows if row["status"] in {"ok", "error"}]
-    last_ok = max((row["last_ok"] for row in configured if row["last_ok"]), default=None)
-    age_hours = humanize.hours_since(last_ok)
     return {
         "total": total,
         "counts": counts,
@@ -1829,11 +1819,7 @@ def _intel_status(conn) -> dict[str, Any]:
         # separate matching surface.
         "matchable": total - counts.get("url", 0),
         "per_source": per_source,
-        "last_ok": last_ok,
-        "age": humanize.age(last_ok),
-        "age_hours": age_hours,
-        "configured": bool(configured),
-        "stale": age_hours is None or age_hours > FEED_STALE_HOURS,
+        **feedhealth.summary(conn),
     }
 
 
@@ -1862,36 +1848,26 @@ def scan_run_page(request: Request, run_id: int) -> Response:
         run = conn.execute("SELECT * FROM scan_runs WHERE id = ?", (run_id,)).fetchone()
         if run is None:
             return PlainTextResponse("Scan run not found", status_code=404)
-        window_end = run["finished_at"] or utcnow()
-        # Exact link first; older rows have no scan_id, so fall back to the window.
         rows = list(
             conn.execute(
-                "SELECT * FROM findings WHERE scan_id = ?"
+                "SELECT * FROM scan_observations WHERE scan_id = ?"
                 " ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1"
-                " WHEN 'low' THEN 2 ELSE 3 END, id DESC",
+                " WHEN 'low' THEN 2 ELSE 3 END, rowid DESC",
                 (run_id,),
             )
         )
-        if not rows:
-            rows = list(
-                conn.execute(
-                    "SELECT * FROM findings WHERE scan_id IS NULL AND module = 'threatscan'"
-                    " AND last_seen >= ? AND last_seen <= ?"
-                    " ORDER BY CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1"
-                    " WHEN 'low' THEN 2 ELSE 3 END, id DESC",
-                    (run["started_at"], window_end),
-                )
-            )
         known = conn.execute(
             "SELECT COUNT(*) FROM findings WHERE module = 'threatscan'"
             " AND status NOT IN ('resolved','false_positive')"
         ).fetchone()[0]
+        hit_count = conn.execute(
+            "SELECT COUNT(*) FROM scan_file_hits WHERE scan_id=?", (run_id,)
+        ).fetchone()[0]
         hits = list(
             conn.execute(
-                "SELECT path, sha256, yara_hits, scanned_at FROM scan_cache"
-                " WHERE yara_hits > 0 AND scanned_at >= ? AND scanned_at <= ?"
+                "SELECT path, sha256, yara_hits, scanned_at FROM scan_file_hits WHERE scan_id=?"
                 " ORDER BY yara_hits DESC, path LIMIT 25",
-                (run["started_at"], window_end),
+                (run_id,),
             )
         )
     try:
@@ -1910,6 +1886,8 @@ def scan_run_page(request: Request, run_id: int) -> Response:
         findings=rows,
         known_findings=known,
         hits=hits,
+        hit_count=hit_count,
+        complete=run["state"] == "done" and run["expected_findings"] == len(rows),
     )
 
 
@@ -1925,7 +1903,7 @@ def toggle_yara_rule(name: str = Form(...), enable: str = Form(...)) -> Response
 @router.post("/threat-scan/rules/enable-all")
 def enable_all_yara_rules() -> Response:
     with db.session() as conn:
-        conn.execute("UPDATE yara_rules SET enabled = 1")
+        yaraforge.enable_all(conn)
     return _redirect("/threat-scan", notice="All YARA rules enabled.")
 
 
@@ -2052,10 +2030,7 @@ def listeners_page(request: Request) -> HTMLResponse:
         rows = listeners.rows(conn)
         stats = listeners.stats(conn)
         active = jobs.active_job(conn, "listeners")
-        last_run = conn.execute(
-            "SELECT * FROM jobs WHERE kind IN ('listeners','audit') AND state = 'done'"
-            " ORDER BY id DESC LIMIT 1"
-        ).fetchone()
+        last_run = audits.last_collection(conn, "listeners")
     return _render(
         request,
         "listeners.html",
@@ -2277,6 +2252,24 @@ def map_page(request: Request) -> HTMLResponse:
 # --------------------------------------------------------------------------
 
 
+@router.get("/domains/update/status")
+def domain_update_status() -> Response:
+    with db.session() as conn:
+        active = jobs.active_job(conn, "domain_update")
+    return Response(status_code=204, headers={"HX-Refresh": "true"} if active is None else None)
+
+
+@router.get("/domains/requests", response_class=HTMLResponse)
+def domain_requests(request: Request, name: str, offset: int = 0) -> HTMLResponse:
+    offset = max(0, min(offset, 2**31 - 1))
+    with db.session() as conn:
+        events = domains.request_history(conn, name, offset)
+    return _render(
+        request, "domain_requests.html", page="domains", name=name,
+        events=events[:50], more=len(events) > 50, offset=offset,
+    )
+
+
 @router.get("/domains", response_class=HTMLResponse)
 def domains_page(
     request: Request,
@@ -2287,6 +2280,10 @@ def domains_page(
     with db.session() as conn:
         rows = domains.observed(conn, days=window, query=q)
         stats = domains.stats(conn)
+        update = conn.execute(
+            "SELECT state, message, error, finished_at FROM jobs"
+            " WHERE kind='domain_update' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
         otx_active = jobs.active_job(conn, "otx_domains")
         settings = config.all_settings(conn)
         vt_rows = domain_reputation.for_domains(conn, [row["name"] for row in rows])
@@ -2294,6 +2291,8 @@ def domains_page(
         request,
         "domains.html",
         page="domains",
+        update=update,
+        updating=bool(update and update["state"] not in jobs.TERMINAL_STATES),
         rows=rows,
         stats=stats,
         days=window,
@@ -2517,6 +2516,14 @@ def event_logs_page(request: Request) -> HTMLResponse:
         )
         usb_rows = list(conn.execute("SELECT * FROM usb_devices ORDER BY last_seen DESC LIMIT 20"))
         active = jobs.active_job(conn, "eventlog")
+        forensics_job = conn.execute(
+            "SELECT * FROM jobs WHERE kind = 'forensics' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+        forensics_active = (
+            forensics_job
+            if forensics_job and forensics_job["state"] in {"queued", "running", "cancel_requested"}
+            else None
+        )
         sysmon = eventlog.sysmon_info(conn)
         settings = config.all_settings(conn)
     return _render(
@@ -2529,6 +2536,8 @@ def event_logs_page(request: Request) -> HTMLResponse:
         artifacts=artifact_rows,
         usb=usb_rows,
         active=active,
+        forensics_job=forensics_job,
+        forensics_active=forensics_active,
         sysmon=sysmon,
         ai_ready=assistant.configured(settings),
     )
@@ -2695,6 +2704,13 @@ def toggle_schedule(enable: str = Form(...)) -> Response:
     return _redirect("/settings", notice="Scheduled tasks removed.")
 
 
+@router.get("/settings/schedule/status", response_class=HTMLResponse)
+def windows_task_status(request: Request) -> HTMLResponse:
+    from ..integration import taskscheduler
+
+    return _render(request, "task_status.html", tasks=taskscheduler.windows_status())
+
+
 @router.post("/settings/schedule/task/toggle")
 def toggle_background_task(
     kind: str = Form(...),
@@ -2769,6 +2785,10 @@ def save_background_schedule(
 
         previous = {key: settings.get(key) for key in keys}
         active = kind in taskscheduler.installed_kinds(conn)
+        repair = active and any(
+            row["kind"] == kind and row["command"] != taskscheduler.build_command(spec)
+            for row in taskscheduler.installed(conn)
+        )
         updated, error = taskscheduler.update_schedule(
             conn,
             kind,
@@ -2796,8 +2816,15 @@ def save_background_schedule(
                     "previous": previous,
                 },
             )
+        elif repair:
+            actions.record_action(
+                conn, kind="repair_background_launcher", target=spec.full_name,
+                detail={"schedule": spec.schedule_text}, undo={},
+            )
     if changed and active:
         notice = f"{spec.name} rescheduled."
+    elif repair:
+        notice = f"{spec.name} launcher repaired. Check the next scheduled attempt here."
     elif changed:
         notice = f"{spec.name} schedule saved. Enable the task to apply it."
     else:

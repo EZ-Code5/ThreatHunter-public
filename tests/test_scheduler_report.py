@@ -14,7 +14,7 @@ def test_command_is_windowless_and_targeted():
     from hth.integration import taskscheduler
 
     command = taskscheduler.build_command(taskscheduler.SPECS[0])
-    assert "hth.cli audit" in command
+    assert command.endswith('run_hth.py" scheduled audit')
     assert "python" in command.lower()
     assert command.startswith('"')
 
@@ -41,7 +41,9 @@ def test_create_all_records_success(conn, monkeypatch):
 
     assert errors == []
     assert len(created) == 3
-    assert all("/create" in argv for argv in calls)
+    assert len([argv for argv in calls if "/create" in argv]) == 3
+    recovery, = [argv[-1] for argv in calls if "StartWhenAvailable" in argv[-1]]
+    assert "Feed update" in recovery and "IgnoreNew" in recovery
     assert conn.execute("SELECT COUNT(*) FROM scheduled_tasks").fetchone()[0] == 3
     assert len(taskscheduler.installed(conn)) == 3
 

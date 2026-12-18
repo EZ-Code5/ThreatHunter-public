@@ -1,5 +1,18 @@
 /* Home Threat Hunter - dark SOC console, light variant, no build step. */
 
+button.domain-action {
+  font: inherit; color: var(--accent); background: transparent; border: 0;
+  padding: 4px 0; white-space: normal; overflow-wrap: anywhere; text-align: left;
+}
+button.domain-action:hover { text-decoration: underline; }
+#domain-lookups {
+  inset: auto; margin: 0; width: min(290px, 90vw); max-height: 90vh; box-sizing: border-box;
+  padding: 15px; background: var(--panel); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: 0 8px 30px #0005;
+}
+#domain-lookups:popover-open { display: grid; gap: 8px; }
+#domain-lookups a { padding: 9px; border-radius: 6px; background: var(--accent-soft); }
+
 :root {
   --bg: #060b12;
   --panel: #0a1320;
@@ -357,6 +370,21 @@ main { padding: 22px 26px 70px; max-width: 1600px; width: 100%; }
 
 .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .actions form { margin: 0; }
+
+.dns-update form, .dns-result { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; margin: 0; }
+.dns-update label.check { flex-wrap: wrap; }
+.dns-update .dns-time { margin-left: auto; }
+.dns-update p { margin: 9px 0 0; }
+.dns-result { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 12px; font-size: 13px; }
+.dns-result > span:nth-child(2) { flex: 1 1 300px; overflow-wrap: anywhere; }
+.dns-update button:disabled { opacity: .65; cursor: wait; }
+.dns-history { overflow-x: auto; }
+.dns-history td:first-child { min-width: 12em; }
+.dns-history td:nth-child(4) { overflow-wrap: anywhere; min-width: 10em; }
+@media (max-width: 900px) {
+  .shell:has(.dns-update) { grid-template-columns: minmax(0, 1fr); }
+  .dns-update .dns-time { margin-left: 0; }
+}
 
 button, .button {
   font: inherit;

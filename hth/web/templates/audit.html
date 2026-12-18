@@ -24,6 +24,8 @@
         <td>
           {% if row['undone_at'] %}
             <span class="pill idle">reverted {{ row['undone_at'] }}</span>
+          {% elif row['kind'] == 'repair_background_launcher' %}
+            <span class="muted small">Launcher updated</span>
           {% else %}
             <form hx-post="/actions/{{ row['id'] }}/undo" hx-swap="none">
               <button class="ghost small" type="submit">Undo</button>

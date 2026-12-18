@@ -32,7 +32,7 @@
     </div>
     {% for step in steps %}
     <div class="job-step">
-      <span class="pill {% if step['state'] == 'done' %}ok{% elif step['state'] == 'failed' %}fail{% elif step['state'] == 'running' %}run{% elif step['state'] == 'skipped' %}idle{% else %}idle{% endif %}">
+        <span class="pill {% if step['state'] == 'done' %}ok{% elif step['state'] == 'partial' %}warn{% elif step['state'] == 'failed' %}fail{% elif step['state'] == 'running' %}run{% else %}idle{% endif %}">
         {{ step['state'] }}
       </span>
       <span class="job-step-label">{{ step['label'] }}</span>
@@ -41,7 +41,7 @@
     {% endfor %}
     <p class="muted small job-steps-note">
       Feeds, inventory, audit, connections and a quick scan. The home-network scan, OTX/HIBP
-      lookups, elevated audit and the 36 MB driver DB stay separate.
+      lookups and the 36 MB driver DB stay separate.
     </p>
   </div>
   {% endif %}

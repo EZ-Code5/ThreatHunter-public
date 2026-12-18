@@ -262,7 +262,7 @@ def cmd_worker(args: argparse.Namespace) -> int:
     return run_job(args.job)
 
 
-def _run_job(kind: str, params: dict | None = None) -> int:
+def _run_job(kind: str, params: dict | None = None, *, scheduled: bool = False) -> int:
     """Create a job and run it in this process (headless entry point)."""
     from . import config, db
     from .core import jobs
@@ -270,8 +270,14 @@ def _run_job(kind: str, params: dict | None = None) -> int:
     config.PATHS.ensure()
     db.init_db()
     with db.session() as conn:
-        job_id = jobs.create_job(conn, kind, params or {})
+        job_id = jobs.create_job(conn, kind, params or {}, scheduled=scheduled)
     return jobs.run_job(job_id)
+
+
+def cmd_scheduled(args: argparse.Namespace) -> int:
+    if args.task == "scan":
+        return _run_job("threatscan", {"mode": "quick"}, scheduled=True)
+    return _run_job(args.task, scheduled=True)
 
 
 def cmd_audit(args: argparse.Namespace) -> int:
@@ -402,6 +408,10 @@ def build_parser() -> argparse.ArgumentParser:
     worker = sub.add_parser("worker", help="run one queued job (internal)")
     worker.add_argument("--job", type=int, required=True)
     worker.set_defaults(func=cmd_worker)
+
+    scheduled = sub.add_parser("scheduled", help="run a registered background task")
+    scheduled.add_argument("task", choices=("audit", "scan", "feeds"))
+    scheduled.set_defaults(func=cmd_scheduled)
 
     audit = sub.add_parser("audit", help="run a collector without the UI")
     audit.add_argument("--kind", default="audit", help="audit|defender|security_baseline|persistence")

@@ -373,6 +373,12 @@ def add_allowlist_entry(
 
 
 def remove_allowlist_entry(conn: sqlite3.Connection, entry_id: int) -> None:
+    from . import scanstate
+
+    if conn.execute(
+        "SELECT 1 FROM allowlist WHERE id=? AND kind IN ('hash','path','rule')", (entry_id,)
+    ).fetchone():
+        scanstate.bump(conn)
     conn.execute("DELETE FROM allowlist WHERE id = ?", (entry_id,))
 
 

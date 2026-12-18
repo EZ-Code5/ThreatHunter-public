@@ -14,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
-from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlparse
 
@@ -373,18 +372,8 @@ def summarize_group(
 def _brief_facts(conn: sqlite3.Connection) -> dict[str, Any]:
     from . import findings as findings_engine
 
-    since = (datetime.now(UTC) - timedelta(hours=24)).isoformat(timespec="seconds")
-    by_severity = {
-        str(row["severity"]): int(row["count"])
-        for row in conn.execute(
-            "SELECT severity, COUNT(*) AS count FROM findings"
-            " WHERE status = 'new' AND first_seen >= ? GROUP BY severity",
-            (since,),
-        )
-    }
-    open_total = int(
-        conn.execute("SELECT COUNT(*) FROM findings WHERE status = 'new'").fetchone()[0]
-    )
+    recent = digest_engine.build(conn)["findings"]
+    review = findings_engine.review_counts(conn)
     groups = [
         {"title": str(group["title"]), "count": int(group["count"])}
         for group in findings_engine.triage_groups(conn, limit=3)
@@ -398,9 +387,13 @@ def _brief_facts(conn: sqlite3.Connection) -> dict[str, Any]:
     ).fetchone()
     return {
         "window_hours": 24,
-        "new_findings_24h": by_severity,
-        "new_total_24h": sum(by_severity.values()),
-        "open_findings": open_total,
+        "new_findings_24h": recent["by_severity"],
+        "new_total_24h": recent["total"],
+        "reopened_24h": recent["reopened"],
+        "repeated_24h": recent["repeated"],
+        "open_findings": review["open"],
+        "awaiting_review": review["awaiting_review"],
+        "acknowledged": review["acknowledged"],
         "top_groups": groups,
         "last_scan": dict(scan) if scan is not None else None,
         "last_job": dict(job) if job is not None else None,
@@ -507,6 +500,7 @@ def changed_since_yesterday(
             "Local AI is off. Enable it in Settings to explain what changed."
         )
     facts = digest_engine.build(conn)
+    facts.pop("since")  # The moving cutoff alone must not invalidate a cached answer.
     encoded = json.dumps(facts, indent=2, sort_keys=True, default=str)[:6000]
     prompt = (
         "Deterministic 24-hour digest follows. Explain what changed.\n\n"

@@ -26,6 +26,7 @@ def clean_intel():
     """These tests assert exact stored totals, so start with an empty store."""
     from hth import db
 
+    db.init_db()
     with db.session() as conn:
         conn.execute("DELETE FROM indicators")
         conn.execute("DELETE FROM sources")
@@ -34,6 +35,26 @@ def clean_intel():
 
 def iso(**offset) -> str:
     return (datetime.now(UTC) - timedelta(**offset)).isoformat(timespec="seconds")
+
+
+def test_mixed_health_cannot_be_hidden_by_the_newest_success(authed):
+    from hth import db
+    from hth.core.feedhealth import summary
+
+    with db.session() as conn:
+        conn.executemany(
+            "INSERT INTO sources (name, kind, status, last_ok) VALUES (?, 'feed', ?, ?)",
+            [
+                ("recent", "ok", iso(minutes=3)), ("offline", "error", iso(hours=1)),
+                ("old", "ok", iso(days=8)), ("disabled", "not_configured", None),
+            ],
+        )
+        health = summary(conn)
+        assert health["stale"] and (health["current"], health["enabled"]) == (1, 3)
+        assert health["problems"] == {"offline": "failed", "old": "stale"}
+    for page in ("/", "/threat-scan"):
+        body = authed.get(page).text
+        assert "1/3" in body and "offline failed" in body and "old stale" in body
 
 
 def test_age_formatting():

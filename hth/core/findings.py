@@ -96,6 +96,7 @@ def ingest(
                 " title = ?, description = ?, evidence = ?,"
                 " guidance_key = COALESCE(?, guidance_key),"
                 " scan_id = COALESCE(?, scan_id),"
+                " reopened_at = CASE WHEN auto_resolved = 1 THEN ? ELSE reopened_at END,"
                 " status = CASE WHEN auto_resolved = 1 THEN 'new' ELSE status END,"
                 " auto_resolved = 0 WHERE id = ?",
                 (
@@ -106,8 +107,18 @@ def ingest(
                     evidence,
                     finding.guidance_key,
                     finding.scan_ref,
+                    timestamp,
                     row["id"] if isinstance(row, sqlite3.Row) else row[0],
                 ),
+            )
+        # Keep what this run observed, including its own severity and evidence.
+        # The inbox row above can change many times during the retention window.
+        if finding.scan_ref is not None:
+            conn.execute(
+                "INSERT INTO scan_observations"
+                " (scan_id, dedupe_key, severity, title, description, evidence, last_seen)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (finding.scan_ref, key, severity, finding.title, finding.description, evidence, timestamp),
             )
         touched += 1
     return touched
@@ -120,8 +131,9 @@ def list_findings(
     module: str | None = None,
     status: str | None = None,
     query: str | None = None,
-    days: int | None = None,
+    days: int | str | None = None,
     limit: int = 200,
+    offset: int = 0,
 ) -> list[sqlite3.Row]:
     """Newest-first findings with optional filters and a free-text search."""
     clauses: list[str] = []
@@ -132,7 +144,12 @@ def list_findings(
     if module:
         clauses.append("module = ?")
         params.append(module)
-    if status:
+    if status == "open":
+        clauses.append("status IN ('new','acknowledged')")
+    elif status == "new_24h":
+        clauses.append("status = 'new' AND first_seen >= ?")
+        params.append((datetime.now(UTC) - timedelta(hours=24)).isoformat(timespec="seconds"))
+    elif status:
         clauses.append("status = ?")
         params.append(status)
     if days is not None:
@@ -152,23 +169,33 @@ def list_findings(
         )
         params.extend([like, like, like, like])
     where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
-    params.append(limit)
+    params.extend([limit, offset])
     return list(
         conn.execute(
-            f"SELECT * FROM findings{where} ORDER BY last_seen DESC, id DESC LIMIT ?", params
+            f"SELECT * FROM findings{where} ORDER BY last_seen DESC, id DESC LIMIT ? OFFSET ?", params
         )
     )
 
 
-def severity_counts(conn: sqlite3.Connection) -> dict[str, int]:
-    """Open (not resolved / not false-positive) counts per severity."""
+def review_counts(conn: sqlite3.Connection) -> dict[str, Any]:
+    """The open inbox includes both outstanding and acknowledged findings."""
     counts = {"high": 0, "medium": 0, "low": 0, "info": 0}
+    awaiting = counts.copy()
     for row in conn.execute(
-        "SELECT severity, COUNT(*) AS n FROM findings"
-        " WHERE status NOT IN ('resolved', 'false_positive') GROUP BY severity"
+        "SELECT severity, COUNT(*) AS n, SUM(status = 'new') AS waiting FROM findings"
+        " WHERE status IN ('new','acknowledged') GROUP BY severity"
     ):
         counts[row["severity"]] = row["n"]
-    return counts
+        awaiting[row["severity"]] = row["waiting"]
+    return {
+        "by_severity": counts, "awaiting_by_severity": awaiting,
+        "open": sum(counts.values()), "awaiting_review": sum(awaiting.values()),
+        "acknowledged": sum(counts.values()) - sum(awaiting.values()),
+    }
+
+
+def severity_counts(conn: sqlite3.Connection) -> dict[str, int]:
+    return review_counts(conn)["by_severity"]
 
 
 def set_status(conn: sqlite3.Connection, finding_id: int, new_status: str) -> bool:
@@ -176,8 +203,8 @@ def set_status(conn: sqlite3.Connection, finding_id: int, new_status: str) -> bo
     if new_status not in {"new", "acknowledged", "false_positive", "resolved"}:
         raise ValueError(f"invalid status: {new_status}")
     cur = conn.execute(
-        "UPDATE findings SET status = ?, auto_resolved = 0 WHERE id = ?",
-        (new_status, finding_id),
+        "UPDATE findings SET status = ?, auto_resolved = 0, decision_at = ? WHERE id = ?",
+        (new_status, utcnow() if new_status != "new" else None, finding_id),
     )
     return cur.rowcount > 0
 
@@ -191,8 +218,8 @@ def set_status_many(conn: sqlite3.Connection, ids: list[int], new_status: str) -
         return 0
     placeholders = ",".join("?" * len(wanted))
     cur = conn.execute(
-        f"UPDATE findings SET status = ?, auto_resolved = 0 WHERE id IN ({placeholders})",  # noqa: S608
-        [new_status, *wanted],
+        f"UPDATE findings SET status = ?, auto_resolved = 0, decision_at = ? WHERE status = 'new' AND id IN ({placeholders})",  # noqa: S608
+        [new_status, utcnow(), *wanted],
     )
     return int(cur.rowcount or 0)
 
@@ -205,16 +232,20 @@ def resolve_clean_check(conn: sqlite3.Connection, module: str, check: str) -> in
     The ``auto_resolved`` flag lets ingest() reopen this exact row if the state
     problem comes back, without reopening a user's decision.
     """
-    key = make_dedupe_key(module, check, "state")
+    return auto_close(conn, make_dedupe_key(module, check, "state"))
+
+
+def auto_close(conn: sqlite3.Connection, key: str) -> int:
+    """Close a clean state until it recurs. Manual closures stay closed."""
     cur = conn.execute(
-        "UPDATE findings SET status = 'resolved', auto_resolved = 1"
+        "UPDATE findings SET status = 'resolved', auto_resolved = 1, decision_at = NULL"
         " WHERE dedupe_key = ? AND status IN ('new', 'acknowledged')",
         (key,),
     )
     return int(cur.rowcount or 0)
 
 
-def triage_groups(conn: sqlite3.Connection, *, limit: int = 60) -> list[dict[str, Any]]:
+def triage_groups(conn: sqlite3.Connection, *, limit: int | None = None) -> list[dict[str, Any]]:
     """New findings grouped by module and guidance key, worst first.
 
     The six "new device" rows become one group; the user sees one decision point
@@ -232,16 +263,16 @@ def triage_groups(conn: sqlite3.Connection, *, limit: int = 60) -> list[dict[str
         "     ELSE title END) AS group_key,"
         f" COUNT(*) AS n, {rank} AS rank, MIN(first_seen) AS first_seen,"
         " MAX(last_seen) AS last_seen, GROUP_CONCAT(id) AS ids,"
-        " GROUP_CONCAT(title, '||') AS titles"
+        " json_group_array(title) AS titles"
         " FROM findings WHERE status = 'new'"
         " GROUP BY module, group_key"
         " ORDER BY rank DESC, last_seen DESC LIMIT ?",
-        (max(1, limit),),
+        (-1 if limit is None else max(1, limit),),
     )
     severities = {4: "high", 3: "medium", 2: "low", 1: "info"}
     groups: list[dict[str, Any]] = []
     for row in rows:
-        titles = [part for part in str(row["titles"] or "").split("||") if part]
+        titles = json.loads(row["titles"])
         ids = [int(part) for part in str(row["ids"] or "").split(",") if part.isdigit()]
         groups.append(
             {
@@ -254,7 +285,7 @@ def triage_groups(conn: sqlite3.Connection, *, limit: int = 60) -> list[dict[str
                 "ids": ids,
                 "id_text": ",".join(str(item) for item in ids),
                 "title": titles[0] if titles else row["group_key"],
-                "titles": titles[:5],
+                "titles": titles,
             }
         )
     return groups

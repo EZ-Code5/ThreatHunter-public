@@ -1,9 +1,8 @@
 """Portable settings/allow-list/triage bundle.
 
 The bundle is deliberately human-readable JSON and contains no Credential
-Manager secrets. Imports are merge-only: existing allow-list entries are kept,
-matching settings are overwritten, and triage decisions apply only to findings
-that already exist on this machine.
+Manager secrets. Merge and replace both apply human triage decisions only
+to findings that already exist on this machine.
 """
 
 from __future__ import annotations
@@ -12,10 +11,10 @@ import json
 from typing import Any
 
 from .. import __version__, config
-from .findings import utcnow
+from .findings import set_status, utcnow
 
 BUNDLE_FORMAT = "home-threat-hunter-bundle"
-BUNDLE_VERSION = 1
+BUNDLE_VERSION = 2
 MAX_IMPORT_BYTES = 2 * 1024 * 1024
 
 
@@ -43,7 +42,8 @@ def export_bundle(conn: Any) -> dict[str, Any]:
         }
         for row in conn.execute(
             "SELECT dedupe_key, title, status FROM findings"
-            " WHERE status != 'new' ORDER BY id"
+            " WHERE auto_resolved = 0 AND (status IN ('acknowledged', 'false_positive')"
+            " OR (status = 'resolved' AND decision_at IS NOT NULL)) ORDER BY id"
         )
     ]
     watchlist_rows = [
@@ -78,9 +78,14 @@ def import_bundle(
     if version < 1 or version > BUNDLE_VERSION:
         raise ValueError(f"unsupported bundle version: {version}")
 
-    from . import allowlist, watchlist
+    from . import allowlist, scanstate, watchlist
 
     if replace:
+        if conn.execute(
+            "SELECT 1 FROM watchlist WHERE kind IN ('hash','path') UNION ALL"
+            " SELECT 1 FROM allowlist WHERE kind IN ('hash','path','rule') LIMIT 1"
+        ).fetchone():
+            scanstate.bump(conn)
         conn.execute("DELETE FROM settings")
         conn.execute("DELETE FROM allowlist")
         conn.execute("DELETE FROM watchlist")
@@ -132,6 +137,7 @@ def import_bundle(
     if not isinstance(decisions, list):
         raise ValueError("triage must be a list")
     triage_count = 0
+    skipped = 0
     valid = {"acknowledged", "false_positive", "resolved"}
     for item in decisions:
         if not isinstance(item, dict):
@@ -140,14 +146,18 @@ def import_bundle(
         status = str(item.get("status") or "")
         if not key or status not in valid:
             continue
-        cursor = conn.execute(
-            "UPDATE findings SET status = ? WHERE dedupe_key = ?", (status, key)
-        )
-        triage_count += int(cursor.rowcount or 0)
+        if version == 1 and status == "resolved":
+            # v1 exported automatic and human closures without distinguishing them.
+            skipped += 1
+            continue
+        row = conn.execute("SELECT id FROM findings WHERE dedupe_key = ?", (key,)).fetchone()
+        if row is not None and set_status(conn, row["id"], status):
+            triage_count += 1
 
     return {
         "settings": settings_count,
         "allowlist": allow_count,
         "watchlist": watch_count,
         "triage": triage_count,
+        **({"skipped_resolutions": skipped} if skipped else {}),
     }

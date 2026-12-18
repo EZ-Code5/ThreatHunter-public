@@ -37,6 +37,10 @@ MAX_AMCACHE_ENTRIES = 5000
 MAX_TEMP_FINDINGS = 20
 
 
+class AmcacheUnavailable(RuntimeError):
+    """The optional parser is missing or the copied hive could not be read."""
+
+
 # --------------------------------------------------------------------------
 # USB history
 # --------------------------------------------------------------------------
@@ -115,17 +119,26 @@ def _sha1_from_fileid(value: object) -> str | None:
 
 
 def read_amcache(copy_path: str | Path) -> list[dict[str, Any]]:
-    """Parse an Amcache hive copy into simple records. Returns [] on failure."""
+    """Parse an Amcache hive copy into simple records.
+
+    Raises :class:`AmcacheUnavailable` when regipy is missing or the hive cannot
+    be opened or read. Returns ``[]`` only for a readable hive with no
+    InventoryApplicationFile records.
+    """
     try:
         from regipy.registry import RegistryHive
-    except Exception:  # pragma: no cover - regipy is optional at runtime
-        return []
+    except Exception as exc:  # pragma: no cover - regipy is optional at runtime
+        raise AmcacheUnavailable(
+            f"Amcache parser unavailable (regipy: {type(exc).__name__})"
+        ) from None
 
     try:
         hive = RegistryHive(str(copy_path))
         key = hive.get_key(r"\Root\InventoryApplicationFile")
-    except Exception:
-        return []
+    except Exception as exc:
+        raise AmcacheUnavailable(
+            f"Amcache hive unreadable ({type(exc).__name__})"
+        ) from None
 
     records: list[dict[str, Any]] = []
     try:
@@ -151,8 +164,10 @@ def read_amcache(copy_path: str | Path) -> list[dict[str, Any]]:
             )
             if len(records) >= MAX_AMCACHE_ENTRIES:
                 break
-    except Exception:
-        return records
+    except Exception as exc:
+        raise AmcacheUnavailable(
+            f"Amcache records unreadable ({type(exc).__name__})"
+        ) from None
     return records
 
 
@@ -257,6 +272,13 @@ def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> Collecto
         else:
             try:
                 records = read_amcache(copy_path)
+            except AmcacheUnavailable as exc:
+                result.unavailable.append(str(exc))
+            except Exception as exc:  # noqa: BLE001 - keep USB evidence if parsing breaks
+                result.unavailable.append(
+                    f"Amcache parsing failed ({type(exc).__name__})"
+                )
+            else:
                 ctx.advance(3, 3, f"Reading {len(records)} execution records")
                 result.findings.extend(sync_amcache(ctx, records))
                 result.items += len(records)

@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from typing import Any
 
-from ..core.findings import make_dedupe_key, utcnow
+from ..core.findings import auto_close, make_dedupe_key, utcnow
 from ..core.models import CollectorContext, CollectorResult, RawFinding
 from ..core.winapi import registry
 
@@ -227,11 +227,7 @@ def summary_finding(packages: list[Package]) -> list[RawFinding]:
 def resolve_when_empty(conn: Any) -> None:
     """Close the summary finding when nothing is out of date any more."""
     key = make_dedupe_key(MODULE, SUMMARY_ENTITY, "updates_available")
-    conn.execute(
-        "UPDATE findings SET status = 'resolved'"
-        " WHERE dedupe_key = ? AND status NOT IN ('resolved', 'false_positive')",
-        (key,),
-    )
+    auto_close(conn, key)
 
 
 def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> CollectorResult:
@@ -247,6 +243,11 @@ def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> Collecto
         return result
 
     packages = parse_upgrade_table(raw)
+    if not packages and not any(
+        phrase in raw.lower() for phrase in ("no installed package", "no applicable upgrade")
+    ):
+        result.unavailable.append("winget returned no readable rows or explicit empty result")
+        return result
     ctx.advance(2, 2, f"Recording {len(packages)} update(s)")
     added = sync(ctx.conn, packages)
     findings = summary_finding(packages)
@@ -295,7 +296,10 @@ def stats(conn: Any) -> dict[str, Any]:
     ).fetchone()[0]
     last = conn.execute(
         "SELECT finished_at, state, message FROM jobs WHERE kind = 'software'"
-        " AND state = 'done' ORDER BY id DESC LIMIT 1"
+        " AND state = 'done' UNION ALL"
+        " SELECT s.finished_at, s.state, s.message FROM job_steps s JOIN jobs j ON s.job_id=j.id"
+        " WHERE j.kind='refresh' AND s.key='software' AND s.state='done'"
+        " ORDER BY finished_at DESC LIMIT 1"
     ).fetchone()
     return {
         "total": total,

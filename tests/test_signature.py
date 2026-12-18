@@ -26,6 +26,7 @@ def test_status_mapping():
 def test_publisher_is_extracted_from_subject():
     info = map_ps_status("Valid", "CN=Microsoft Windows, O=Microsoft Corporation, C=US")
     assert info.signer == "Microsoft Windows"
+    assert map_ps_status("Valid", 'CN="Contoso, Inc.", O=Test').signer == "Contoso, Inc."
 
 
 def test_embedded_check_reports_unsigned_for_catalog_signed_binary():
@@ -46,6 +47,7 @@ def test_batch_parses_runner_output():
 
     def fake_runner(script: str) -> str:
         assert "a.exe" in script
+        assert r"$PSHOME\Modules\Microsoft.PowerShell.Security" in script
         return payload
 
     results = verify_batch([r"C:\a.exe", r"C:\b.exe", r"C:\c.exe"], fake_runner)

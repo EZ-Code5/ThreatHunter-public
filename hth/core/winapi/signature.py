@@ -56,7 +56,7 @@ _PS_STATUS_MAP: dict[str, SigStatus] = {
     "incompatible": "unknown",
 }
 
-_CN_RE = re.compile(r"CN=([^,]+)")
+_CN_RE = re.compile(r'(?:^|,\s*)CN=("(?:[^"]|"")*"|[^,]+)')
 
 IS_WINDOWS = hasattr(ctypes, "windll")
 
@@ -212,7 +212,9 @@ def _certificate_common_name(certificate: Any) -> str | None:
 # Authoritative batch check (handles catalog signatures)
 # --------------------------------------------------------------------------
 
-_BATCH_SCRIPT = """
+_BATCH_SCRIPT = r"""
+# A parent shell can put incompatible PowerShell modules first in PSModulePath.
+Import-Module "$PSHOME\Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1" -ErrorAction Stop
 $items = @({paths})
 $out = @()
 foreach ($p in $items) {{
@@ -241,6 +243,8 @@ def map_ps_status(status: str, subject: str | None) -> SignatureInfo:
     if subject:
         match = _CN_RE.search(subject)
         signer = match.group(1).strip() if match else subject
+        if signer.startswith('"') and signer.endswith('"'):
+            signer = signer[1:-1].replace('""', '"')
     verdict = _PS_STATUS_MAP.get(status.strip().lower(), "unknown")
     return SignatureInfo(verdict, signer, status)
 

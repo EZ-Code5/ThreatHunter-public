@@ -29,7 +29,7 @@
   <label>Status
     <select name="status">
       <option value="">any</option>
-      {% for value in ['new','acknowledged','false_positive','resolved'] %}
+      {% for value in ['open','new_24h','new','acknowledged','false_positive','resolved'] %}
       <option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ value.replace('_', ' ') }}</option>
       {% endfor %}
     </select>
@@ -51,7 +51,9 @@
   <span class="spacer"></span>
   <a class="link small" href="/findings/export?format=csv&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}&days={{ days }}">export CSV</a>
   <a class="link small" href="/findings/export?format=json&severity={{ severity }}&module={{ module }}&status={{ status }}&q={{ query|urlencode }}&days={{ days }}">export JSON</a>
+  {% if previous_url %}<a class="link small" href="{{ previous_url }}">Previous</a>{% endif %}
   <span class="muted small">{{ rows|length }} shown</span>
+  {% if next_url %}<a class="link small" href="{{ next_url }}">Next</a>{% endif %}
 </form>
 
 {% if ai_ready %}

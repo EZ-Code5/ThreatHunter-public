@@ -35,6 +35,8 @@ class URLhaus:
         self.auth_key = auth_key
         self.enabled = enabled
         self.client = client or build_client(timeout=30.0)
+        if client is None:
+            self.client.timeout = httpx.Timeout(30.0, connect=15.0)
         self.limiter = limiter or RateLimiter(6)
         self.retry = retry or RetryPolicy()
 
@@ -50,11 +52,16 @@ class URLhaus:
         self.limiter.acquire()
         try:
             response = self.retry.call(
-                lambda: self.client.get(EXPORT_URL.format(key=self.auth_key))
+                lambda: self.client.get(
+                    EXPORT_URL.format(key=self.auth_key), headers={"Accept": "text/plain"}
+                ),
+                retry_transport=True,
             )
         except httpx.HTTPError as exc:
             # Never echo the Auth-Key-bearing URL.
-            raise RuntimeError("URLhaus export request failed") from exc
+            raise RuntimeError(f"URLhaus transport error ({type(exc).__name__})") from None
+        if response.status_code in (401, 403):
+            raise RuntimeError(f"URLhaus authentication failed (HTTP {response.status_code}). Check the abuse.ch key.")
         if response.status_code != 200:
             raise RuntimeError(f"URLhaus export returned HTTP {response.status_code}")
 
@@ -66,7 +73,13 @@ class URLhaus:
                 continue
             # The hostfile format is "127.0.0.1 hostname"; a bare hostname is
             # tolerated for a future format change.
-            candidate = text.split()[-1]
+            parts = text.split("#", 1)[0].split()
+            if len(parts) == 1:
+                candidate = parts[0]
+            elif len(parts) == 2 and parts[0] in {"127.0.0.1", "0.0.0.0", "::1"}:
+                candidate = parts[1]
+            else:
+                continue
             domain = normalize_value("domain", candidate)
             if domain is None or domain in seen:
                 continue
@@ -82,4 +95,6 @@ class URLhaus:
             )
             if len(out) >= MAX_DOMAINS:
                 break
+        if not out:
+            raise RuntimeError("URLhaus returned an empty or invalid hostfile. Cached indicators retained.")
         return out

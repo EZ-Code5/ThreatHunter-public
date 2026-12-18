@@ -232,14 +232,22 @@ def test_update_pack_requires_the_asset(conn, tmp_path):
 
 
 def test_rule_toggles_and_counters(conn, tmp_path):
+    from hth.core import scanstate
+
     yaraforge.update_pack(
         conn, rules_dir=tmp_path / "rules", client=fake_github(make_zip({"t.yar": GOOD_RULE}))
     )
     assert yaraforge.disabled_rules(conn) == set()
 
+    initial = scanstate.generation(conn)
     assert yaraforge.set_rule_enabled(conn, "HTH_Test_Marker", False)
+    assert yaraforge.set_rule_enabled(conn, "HTH_Test_Marker", False)
+    assert scanstate.generation(conn) == initial + 1
     assert yaraforge.disabled_rules(conn) == {"HTH_Test_Marker"}
     assert not yaraforge.set_rule_enabled(conn, "NoSuchRule", True)
+    yaraforge.enable_all(conn)
+    yaraforge.enable_all(conn)
+    assert scanstate.generation(conn) == initial + 2
 
     yaraforge.record_match(conn, ["HTH_Test_Marker"])
     row = conn.execute("SELECT matches, last_matched FROM yara_rules").fetchone()

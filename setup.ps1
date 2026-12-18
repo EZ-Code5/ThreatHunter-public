@@ -36,6 +36,7 @@ $venvPython = Join-Path $root ".venv\Scripts\python.exe"
 
 Write-Host "[2/4] Upgrading pip..." -ForegroundColor Yellow
 & $venvPython -m pip install --upgrade pip --quiet
+if ($LASTEXITCODE -ne 0) { throw "Pip upgrade failed." }
 
 Write-Host "[3/4] Installing pinned requirements..." -ForegroundColor Yellow
 & $venvPython -m pip install -r (Join-Path $root "requirements.txt") --quiet
@@ -48,10 +49,11 @@ if ($Dev) {
 }
 
 Write-Host "[4/4] Verifying imports..." -ForegroundColor Yellow
-& $venvPython -c "import fastapi, yara, psutil, win32crypt, keyring, cryptography; print('  native modules OK')"
+& $venvPython -c "import fastapi, yara, psutil, win32crypt, keyring; print('  native modules OK')"
 if ($LASTEXITCODE -ne 0) { throw "Module verification failed." }
 
 & $venvPython -m hth.cli doctor
+if ($LASTEXITCODE -ne 0) { throw "Environment check failed." }
 
 Write-Host "`nSetup complete." -ForegroundColor Green
 Write-Host "Start the app with:  .\run.bat"

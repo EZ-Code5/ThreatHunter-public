@@ -68,16 +68,24 @@ class RetryPolicy:
         self.sleep = sleep
         self.waits: list[float] = []
 
-    def call(self, func: Callable[[], httpx.Response]) -> httpx.Response:
-        response = func()
-        for attempt in range(1, self.attempts):
-            if response.status_code not in RETRY_STATUS:
-                return response
-            delay = self._delay(response, attempt - 1)
+    def call(
+        self, func: Callable[[], httpx.Response], *, retry_transport: bool = False,
+    ) -> httpx.Response:
+        for attempt in range(self.attempts):
+            try:
+                response = func()
+            except (httpx.TimeoutException, httpx.NetworkError, httpx.RemoteProtocolError):
+                if not retry_transport or attempt + 1 == self.attempts:
+                    raise
+                delay = min(MAX_RETRY_DELAY, self.base_delay * 2**attempt)
+            else:
+                if response.status_code not in RETRY_STATUS or attempt + 1 == self.attempts:
+                    return response
+                delay = self._delay(response, attempt)
+                response.close()
             self.waits.append(delay)
             self.sleep(delay)
-            response = func()
-        return response
+        raise AssertionError("RetryPolicy requires at least one attempt")
 
     def _delay(self, response: httpx.Response, attempt: int) -> float:
         header = response.headers.get("retry-after")

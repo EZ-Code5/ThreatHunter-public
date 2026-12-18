@@ -33,7 +33,7 @@ def test_a_high_finding_is_an_alert_and_wins_every_other_signal():
     result = clean(high=1, medium=4, cis_score=40, feeds_age_hours=None, last_audit_days=9)
     assert result.level == "alert"
     assert result.headline == "1 high-severity finding needs attention"
-    assert result.actions[0]["href"] == "/findings?severity=high"
+    assert result.actions[0]["href"] == "/findings?severity=high&status=new"
 
 
 def test_action_names_agree_with_the_count():
@@ -103,4 +103,4 @@ def test_actions_are_deduplicated_and_capped_at_three():
     hrefs = [action["href"] for action in result.actions]
     assert len(hrefs) == 3
     assert len(set(hrefs)) == 3
-    assert hrefs == ["/findings?severity=medium", "/cis", "/threat-scan"]
+    assert hrefs == ["/findings?severity=medium&status=new", "/cis", "/threat-scan"]

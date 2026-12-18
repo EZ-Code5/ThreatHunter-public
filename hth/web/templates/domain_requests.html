@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "partials/dns_signature.html" import signature %}
+{% block title %}DNS requests &middot; {{ app_name }}{% endblock %}
+{% block content %}
+<a class="link small" href="/domains">&lsaquo; Observed domains</a>
+<header class="page-head">
+  <div>
+    <h1 class="break">{{ name }}</h1>
+    <p class="muted">Saved DNS queries from Sysmon event 22, newest first.
+      A query does not establish that a connection succeeded or a page was visited.</p>
+    <p class="muted">Signatures describe the file at this path when checked. It may have changed since
+      the query. A valid signature alone cannot establish safety. Unavailable means Windows could
+      not verify the file or the local path was skipped.</p>
+    <p class="muted">Package verified means the current executable matches a signed Windows package.
+      A package file mismatch means its contents differ from the signed record.</p>
+    <p class="muted">When the original file is missing, a separate installed copy may be shown.
+      Its signature cannot verify the file that made the earlier request.</p>
+  </div>
+</header>
+<section class="panel">
+  <div class="panel-head">
+    <h2>Request history</h2>
+    {% if events %}<span class="card-sub">{{ offset + 1 }}&ndash;{{ offset + events|length }} &middot; Pacific time</span>{% endif %}
+  </div>
+  {% if events %}
+  <div class="dns-history">
+    <table class="grid">
+      <thead><tr><th>Query time</th><th>Application</th><th>Signature evidence</th><th>Recorded path</th></tr></thead>
+      <tbody>
+        {% for event in events %}
+        <tr>
+          <td class="nowrap small">{{ event.time }}</td>
+          <td class="strong break">{{ event.app }}</td>
+          <td>{{ signature(event, true) }}</td>
+          <td class="mono small break">{{ event.image or 'Not recorded' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}<p class="empty">No saved requests on this page.</p>{% endif %}
+  <div class="actions">
+    {% if offset %}<a class="button ghost" href="?name={{ name|urlencode }}&amp;offset={{ offset - 50 }}">Newer</a>{% endif %}
+    {% if more %}<a class="button ghost" href="?name={{ name|urlencode }}&amp;offset={{ offset + 50 }}">Older</a>{% endif %}
+  </div>
+</section>
+{% endblock %}

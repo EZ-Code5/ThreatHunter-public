@@ -50,7 +50,7 @@ class ThreatFox:
         return bool(self.auth_key)
 
     def fetch(self) -> list[Indicator]:
-        """Return recent IOCs. Never raises."""
+        """Return recent IOCs. Raises a sanitised error on failure."""
         if not self.auth_key:
             return []
 
@@ -65,16 +65,38 @@ class ThreatFox:
                     headers={"Auth-Key": self.auth_key},
                 )
             )
-        except httpx.HTTPError:
-            return []
+        except httpx.HTTPError as exc:
+            raise RuntimeError(
+                f"ThreatFox transport error ({type(exc).__name__})"
+            ) from None
+        if response.status_code in (401, 403):
+            raise RuntimeError(
+                f"ThreatFox authentication failed (HTTP {response.status_code}). "
+                "Check the abuse.ch key."
+            )
         if response.status_code != 200:
-            return []
+            raise RuntimeError(f"ThreatFox feed returned HTTP {response.status_code}")
         try:
             payload = response.json()
         except ValueError:
+            raise RuntimeError("ThreatFox returned invalid data (unreadable JSON)") from None
+        if not isinstance(payload, dict):
+            raise RuntimeError("ThreatFox returned invalid data (expected a JSON object)")
+        query_status = str(payload.get("query_status") or "").strip().lower()
+        if query_status in {
+            "unauthorized", "illegal_auth_key", "unknown_auth_key",
+            "missing_auth_key", "invalid_auth_key",
+        }:
+            raise RuntimeError(
+                "ThreatFox authentication failed (rejected Auth-Key). "
+                "Check the abuse.ch key."
+            )
+        if query_status in {"no_result", "no_results"}:
             return []
-        if str(payload.get("query_status") or "") != "ok":
-            return []
+        if query_status != "ok":
+            raise RuntimeError(
+                f"ThreatFox returned invalid data (query_status: {query_status[:40] or 'missing'})"
+            )
 
         out: list[Indicator] = []
         for entry in payload.get("data") or []:

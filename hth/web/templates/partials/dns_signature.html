@@ -1,0 +1,40 @@
+{% macro signature(item, detail=false) %}
+  {% set labels = {'valid': 'Valid signature', 'unsigned': 'Unsigned',
+                   'invalid': 'Invalid signature', 'untrusted': 'Untrusted signer',
+                   'unknown': 'Unavailable'} %}
+  {% set tone = {'valid': 'ok', 'invalid': 'fail', 'untrusted': 'warn', 'unsigned': 'warn'} %}
+  {% if item.status == 'unidentified' %}
+    <span class="muted small">Sysmon supplied no file path</span>
+  {% elif item.status == 'missing' %}
+    <div class="small">
+      <span class="pill">Original file missing</span>
+      {% if item.current_path %}
+        <div class="break">Installed {{ item.current_version }} &middot;
+          <span class="pill {{ tone.get(item.current_status, '') }}">{{ labels.get(item.current_status, 'Unavailable') }}</span>
+          {{ item.current_signer or '' }}
+        </div>
+        {% if detail %}
+          <div class="muted break">Separate file checked {{ item.current_checked_at|when }}<br>{{ item.current_path }}</div>
+        {% endif %}
+      {% endif %}
+    </div>
+  {% else %}
+  <div class="small" title="{% if item.checked_at %}Current file checked {{ item.checked_at|when }}{% else %}Select Update domains to check this application{% endif %}">
+    {% if item.package_status == 'verified' %}
+      <span class="pill ok">Package verified</span>
+      <span class="break">{{ item.package_publisher }}</span>
+    {% elif item.package_status == 'mismatch' %}
+      <span class="pill fail">Package file mismatch</span>
+    {% else %}
+      <span class="pill {{ tone.get(item.status, '') }}">{{ labels.get(item.status, 'Not checked') }}</span>
+      {% if item.signer %}<span class="break">{{ item.signer }}</span>{% endif %}
+      {% if item.package_status == 'unavailable' %}<div class="muted">Package unverified</div>{% endif %}
+    {% endif %}
+    {% if detail and item.package_name %}
+      <div class="break">{{ item.package_name }}</div>
+      <div class="muted">File signature: {{ labels.get(item.status, 'Not checked') }}</div>
+    {% endif %}
+    {% if detail and item.checked_at %}<div class="muted">Checked {{ item.checked_at|when }}</div>{% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}

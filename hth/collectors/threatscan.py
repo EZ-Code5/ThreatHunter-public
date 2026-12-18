@@ -18,6 +18,7 @@ import json
 import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -379,6 +380,7 @@ def _finish_run(
     state: str,
     seen: int,
     scanned: int,
+    expected_findings: int | None = None,
     error: str | None = None,
     notes: list[str] | None = None,
     unavailable: list[str] | None = None,
@@ -387,7 +389,7 @@ def _finish_run(
         return
     ctx.conn.execute(
         "UPDATE scan_runs SET finished_at = ?, state = ?, files_seen = ?, files_scanned = ?,"
-        " error = ?, notes = ?, unavailable = ? WHERE id = ?",
+        " error = ?, notes = ?, unavailable = ?, expected_findings = ? WHERE id = ?",
         (
             utcnow(),
             state,
@@ -396,6 +398,7 @@ def _finish_run(
             error,
             json.dumps(notes or []),
             json.dumps(unavailable or []),
+            expected_findings,
             scan_id,
         ),
     )
@@ -513,11 +516,19 @@ def store_scan_cache(
     rows: list[tuple[str, int, float, str | None, int]],
     *,
     generation: int = 0,
+    scan_id: int | None = None,
     now: str | None = None,
 ) -> None:
     if not rows:
         return
     timestamp = now or utcnow()
+    if scan_id is not None:
+        conn.executemany(
+            "INSERT INTO scan_file_hits(scan_id,path,sha256,yara_hits,scanned_at)"
+            " VALUES(?,?,?,?,?) ON CONFLICT(scan_id,path) DO NOTHING",
+            ((scan_id, path, digest, hits, timestamp)
+             for path, _, _, digest, hits in rows if hits > 0),
+        )
     conn.executemany(
         "INSERT INTO scan_cache (path, size, mtime, sha256, yara_hits, scanned_at, generation)"
         " VALUES (?, ?, ?, ?, ?, ?, ?)"
@@ -675,7 +686,7 @@ def _scan_network(
     return findings, True
 
 
-_DNS_SCRIPT = r"""
+_CACHE_SCRIPT = r"""
 $out = [pscustomobject]@{
     cache = @()
     cache_ok = $false
@@ -689,7 +700,9 @@ try {
     })
     $out.cache_ok = $true
 } catch { }
+"""
 
+_SYSMON_SCRIPT = r"""
 try {
     $svc = Get-Service -Name 'Sysmon*' -ErrorAction SilentlyContinue
     $out.sysmon_present = [bool]$svc
@@ -721,16 +734,21 @@ try {
                     name  = [string]$data['QueryName']
                     data  = [string]$data['QueryResults']
                     image = [string]$data['Image']
-                    time  = $_.TimeCreated.ToString('o')
+                    time  = $_.TimeCreated.ToUniversalTime().ToString('o')
+                    record_id = [string]$_.RecordId
                     status = [string]$data['QueryStatus']
                 }
             }
         }
-    } catch { }
+    } catch {
+        # An empty event window is a valid read. Other failures are not.
+        $out.sysmon_readable = $_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*'
+    }
 } catch { }
-
-ConvertTo-Json -InputObject $out -Compress -Depth 5
 """
+
+_DNS_JSON = "\nConvertTo-Json -InputObject $out -Compress -Depth 5"
+_DNS_SCRIPT = _CACHE_SCRIPT + _SYSMON_SCRIPT + _DNS_JSON
 
 
 def _first_ip(value: str) -> str:
@@ -749,42 +767,84 @@ def _first_ip(value: str) -> str:
     return str(value).strip()[:200]
 
 
+@dataclass
+class _DnsSnapshot:
+    cache: list = field(default_factory=list)
+    sysmon: list = field(default_factory=list)
+    cache_ok: bool = False
+    sysmon_ok: bool = False
+    observed: int = 0
+    attributed: int = 0
+    new: int = 0
+
+
+def _read_dns(ctx: CollectorContext, *, include_sysmon: bool) -> _DnsSnapshot:
+    script = _DNS_SCRIPT if include_sysmon else _CACHE_SCRIPT + _DNS_JSON
+    raw = ctx.run_powershell(script) if ctx.run_powershell else None
+    try:
+        data = json.loads(raw or "")
+    except (TypeError, ValueError):
+        return _DnsSnapshot()
+    if isinstance(data, list):  # Legacy cache-only output
+        return _DnsSnapshot(cache=data, cache_ok=True)
+    if not isinstance(data, dict):
+        return _DnsSnapshot()
+    result = _DnsSnapshot()
+    if isinstance(data.get("cache"), list):
+        result.cache = data["cache"]
+        result.cache_ok = data.get("cache_ok", True) is True
+    if include_sysmon and isinstance(data.get("sysmon"), list):
+        result.sysmon = data["sysmon"]
+        result.sysmon_ok = data.get("sysmon_readable", bool(result.sysmon)) is True
+    return result
+
+
+def _save_requests(ctx: CollectorContext, events: list) -> int:
+    """Keep each attributable event, even when the cache already contains its name."""
+    rows = []
+    names = set()
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        name = normalize_value("domain", event.get("name"))
+        image = str(event.get("image") or "").strip()
+        if not name or image in {"", "-", "Unknown", "<unknown>"}:
+            continue
+        if image.lower() in {"<unknown process>", "unknown process"}:
+            image = "<unknown process>"
+        try:
+            when = datetime.fromisoformat(str(event.get("time") or ""))
+            if when.tzinfo is None:
+                continue
+            stamp = when.astimezone(UTC).isoformat(timespec="microseconds")
+        except (ValueError, OverflowError):
+            continue
+        rows.append((name, stamp, image, str(event.get("record_id") or "")))
+        if image != "<unknown process>":
+            names.add(name)
+    ctx.conn.executemany(
+        "INSERT INTO dns_requests(name, requested_at, image, record_id)"
+        " VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", rows,
+    )
+    return len(names)
+
+
 def _scan_dns(
     ctx: CollectorContext,
     matcher: IndicatorMatcher,
     allow: Any = None,
     watch: Any = None,
+    *,
+    snapshot: _DnsSnapshot | None = None,
 ) -> tuple[list[RawFinding], str]:
     """Match resolver-cache and Sysmon event 22 names against domain indicators.
 
     Returns ``(findings, status)`` where status is ``ok``, ``empty`` (neither
     source has entries) or ``unavailable`` (both sources failed).
     """
-    import json
-
-    raw = ctx.run_powershell(_DNS_SCRIPT) if ctx.run_powershell else None
-    if not raw or not raw.strip():
-        return [], "unavailable"
-    try:
-        parsed = json.loads(raw.strip())
-    except ValueError:
-        return [], "unavailable"
-
-    if isinstance(parsed, dict):
-        cache = parsed.get("cache") if isinstance(parsed.get("cache"), list) else []
-        sysmon = parsed.get("sysmon") if isinstance(parsed.get("sysmon"), list) else []
-        cache_ok = bool(parsed.get("cache_ok", True))
-        sysmon_present = bool(parsed.get("sysmon_present", False))
-    elif isinstance(parsed, list):
-        cache = parsed
-        sysmon = []
-        cache_ok = True
-        sysmon_present = False
-    else:
-        return [], "unavailable"
-
-    if not cache and not sysmon:
-        if not cache_ok and not sysmon_present:
+    data = snapshot or _read_dns(ctx, include_sysmon=True)
+    if not data.cache and not data.sysmon:
+        if not data.cache_ok and not data.sysmon_ok:
             return [], "unavailable"
         return [], "empty"
 
@@ -792,13 +852,19 @@ def _scan_dns(
     seen: set[str] = set()
     timestamp = utcnow()
 
-    for entry in (cache + sysmon)[:MAX_DNS_ENTRIES]:
+    events = data.sysmon[:MAX_DNS_ENTRIES]
+    data.attributed = _save_requests(ctx, events)
+    for entry in data.cache[:MAX_DNS_ENTRIES] + events:
         if not isinstance(entry, dict):
             continue
         name = normalize_value("domain", entry.get("name"))
         if not name or name in seen:
             continue
         seen.add(name)
+        if snapshot is not None and not ctx.conn.execute(
+            "SELECT 1 FROM dns_history WHERE name=? LIMIT 1", (name,)
+        ).fetchone():
+            data.new += 1
         address = _first_ip(str(entry.get("data") or ""))
         ctx.conn.execute(
             "INSERT INTO dns_history (name, resolved_ip, first_seen, last_seen)"
@@ -845,7 +911,56 @@ def _scan_dns(
                 guidance_key="ioc_domain",
             )
         )
-    return findings, "ok"
+    data.observed = len(seen)
+    return findings, "ok" if seen else "empty"
+
+
+def update_domains(ctx: CollectorContext, params: dict[str, Any]) -> CollectorResult:
+    """Collect local DNS only, sharing history and matching with threat scans."""
+    from ..core.allowlist import Allowlist
+    from ..core.jobs import JobCancelled
+    from . import dns_signatures
+
+    requested = bool(params.get("sysmon"))
+    ctx.advance(1, 3, "Reading DNS cache" + (" and Sysmon events" if requested else ""))
+    data = _read_dns(ctx, include_sysmon=requested and ctx.is_elevated)
+    if ctx.cancel_requested and ctx.cancel_requested():
+        raise JobCancelled()
+    result = CollectorResult()
+    if not data.cache_ok:
+        result.unavailable.append("Windows DNS cache unavailable")
+    if requested and not data.sysmon_ok:
+        result.unavailable.append("Sysmon DNS log unavailable. Check access and event 22 logging.")
+    if data.cache or data.sysmon:
+        ctx.advance(2, 3, "Matching domains against local indicators and the watchlist")
+        matcher = IndicatorMatcher(
+            ctx.conn, max_age_days=int(ctx.settings.get("indicator_max_age_days", 180))
+        )
+        result.findings, _ = _scan_dns(
+            ctx, matcher, Allowlist.load(ctx.conn), watchlist.load(ctx.conn), snapshot=data
+        )
+    ctx.advance(3, 3, "Verifying requesting applications with Windows")
+    signature_note = dns_signatures.refresh(ctx)
+    result.items = data.observed
+    summary = [
+        f"{data.observed} domain{'s' if data.observed != 1 else ''} observed",
+        f"{data.new} new", f"{len(result.findings)} local match{'es' if len(result.findings) != 1 else ''}",
+    ]
+    if data.cache_ok:
+        summary.append(f"{len(data.cache)} cache entries")
+    if signature_note:
+        summary.append(signature_note)
+    if requested and data.sysmon_ok:
+        summary.append(f"{len(data.sysmon)} Sysmon events")
+        summary.append(f"{data.attributed} domains with app details")
+    if max(len(data.cache), len(data.sysmon)) >= MAX_DNS_ENTRIES:
+        summary.append(f"up to {MAX_DNS_ENTRIES:,} records per source")
+    if not data.observed:
+        summary.append("History unchanged")
+        if not requested:
+            summary.append("Try Include Sysmon for the last 24 hours")
+    result.notes.append(" · ".join(summary))
+    return result
 
 
 def _scan_process_memory(
@@ -970,7 +1085,7 @@ def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> Collecto
             findings.extend(file_findings_list)
             result.items += scanned_files
             if cache_rows:
-                store_scan_cache(ctx.conn, cache_rows, generation=current_generation)
+                store_scan_cache(ctx.conn, cache_rows, generation=current_generation, scan_id=scan_id)
             if skipped_files:
                 result.notes.append(
                     f"{skipped_files} unchanged file(s) skipped (incremental scan)"
@@ -1023,6 +1138,7 @@ def run(ctx: CollectorContext, params: dict[str, Any] | None = None) -> Collecto
             state="done",
             seen=seen_files,
             scanned=scanned_files,
+            expected_findings=len(findings),
             notes=result.notes,
             unavailable=result.unavailable,
         )

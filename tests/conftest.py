@@ -44,6 +44,8 @@ def conn():
             "yara_rules",
             "quarantine",
             "dns_history",
+            "dns_requests",
+            "dns_signatures",
             "cis_results",
             "cis_history",
             "devices",

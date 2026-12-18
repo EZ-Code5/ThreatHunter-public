@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from . import humanize
+from . import audits, feedhealth, humanize
 
 
 def _action(url: str, label: str, *, method: str = "get", fields: dict[str, str] | None = None) -> dict[str, Any]:
@@ -28,10 +28,11 @@ def checklist(conn: Any, *, include_optional: bool = True) -> list[dict[str, Any
     """
     steps: list[dict[str, Any]] = []
 
-    audit = conn.execute(
-        "SELECT finished_at FROM jobs WHERE kind = 'audit' AND state = 'done'"
-        " ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+    audit = audits.latest(conn)
+    attempt = audits.latest(conn, complete=False)
+    detail = f"Last finished {humanize.age(audit['finished_at'])}" if audit else "No complete audit."
+    if attempt and attempt["state"] != "done":
+        detail += f" Latest attempt {attempt['state']}. See dashboard coverage."
     steps.append(
         {
             "key": "audit",
@@ -40,23 +41,20 @@ def checklist(conn: Any, *, include_optional: bool = True) -> list[dict[str, Any
             "what": "Persistence, Defender posture, changes, listening ports and the event log "
             "in one pass. Everything else builds on its results.",
             "done": audit is not None,
-            "detail": f"Last finished {humanize.age(audit['finished_at'])}" if audit else "Never run.",
+            "detail": detail,
             "action": None
             if audit
             else _action("/jobs/audit", "Run audit", method="post"),
         }
     )
 
-    elevated = conn.execute(
-        "SELECT finished_at FROM jobs WHERE kind = 'audit' AND elevated = 1"
-        " AND state = 'done' ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+    elevated = audits.latest(conn, elevated=True)
     steps.append(
         {
             "key": "elevated",
             "core": False,
             "title": "Run one audit elevated",
-            "what": "Reads the Security log, Amcache, audit policy and Secure Boot/BitLocker "
+            "what": "Reads the Security log, audit policy and Secure Boot/BitLocker "
             "state, which Windows hides from a normal process.",
             "done": elevated is not None,
             "detail": (
@@ -88,18 +86,18 @@ def checklist(conn: Any, *, include_optional: bool = True) -> list[dict[str, Any
         return steps
 
     indicators = conn.execute("SELECT COUNT(*) FROM indicators").fetchone()[0]
-    last_ok = conn.execute("SELECT MAX(last_ok) FROM sources").fetchone()[0]
+    feeds = feedhealth.summary(conn)
     steps.append(
         {
             "key": "feeds",
             "core": False,
             "title": "Update threat feeds",
             "what": "Downloads the IOC lists and the YARA Forge pack, so scans match something.",
-            "done": bool(indicators),
+            "done": bool(indicators) and not feeds["stale"],
             "detail": (
-                f"{indicators:,} indicators, last success {humanize.age(last_ok)}"
+                f"{indicators:,} indicators, {feeds['current']}/{feeds['enabled']} sources current"
                 if indicators
-                else "No indicators yet - downloads need an OTX or abuse.ch key."
+                else "No indicators yet. OpenPhish can run without a key."
             ),
             "action": _action("/jobs/feeds", "Update feeds", method="post"),
         }
@@ -134,18 +132,14 @@ def checklist(conn: Any, *, include_optional: bool = True) -> list[dict[str, Any
             "key": "schedule",
             "core": False,
             "title": "Schedule background runs",
-            "what": "Feeds, an audit and a report on a timer, so you do not have to remember.",
+            "what": "Choose individual timers in Settings. Feed updates can run without automatic scans.",
             "done": bool(installed),
             "detail": (
                 f"{len(installed)} task(s) installed"
                 if installed
                 else "Not installed - everything runs only when you press a button."
             ),
-            "action": None
-            if installed
-            else _action(
-                "/settings/schedule", "Install tasks", method="post", fields={"enable": "1"}
-            ),
+            "action": _action("/settings", "Choose schedules"),
         }
     )
     return steps

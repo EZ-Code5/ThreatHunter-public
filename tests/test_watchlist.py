@@ -105,3 +105,16 @@ def test_file_hash_and_path_watchlist_hits(conn, tmp_path):
     findings = threatscan.file_findings(hit)
     assert len(findings) == 2
     assert all("Local watchlist hit" in finding.title for finding in findings)
+
+
+def test_file_watch_changes_invalidate_the_file_cache(conn):
+    from hth.core import scanstate, watchlist
+
+    initial = scanstate.generation(conn)
+    watchlist.add(conn, "domain", "test.example")
+    assert scanstate.generation(conn) == initial
+    ident = watchlist.add(conn, "hash", "a" * 64)
+    watchlist.add(conn, "hash", "a" * 64, "new note")
+    assert scanstate.generation(conn) == initial + 1
+    assert watchlist.remove(conn, ident)
+    assert scanstate.generation(conn) == initial + 2

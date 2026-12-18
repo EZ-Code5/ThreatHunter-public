@@ -8,11 +8,10 @@ the project moves.
 
 from __future__ import annotations
 
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 from ..core.winapi import registry
+from .launcher import command_prefix, interpreter_path
 
 MENU_KEY = r"Software\Classes\*\shell\HomeThreatHunter"
 MENU_LABEL = "Check with ThreatHunter"
@@ -26,16 +25,9 @@ class ShellVerb:
     command: str | None = None
 
 
-def _interpreter() -> str:
-    """Prefer pythonw.exe so right-clicking does not flash a console window."""
-    executable = Path(sys.executable)
-    windowless = executable.with_name("pythonw.exe")
-    return str(windowless if windowless.exists() else executable)
-
-
 def build_command() -> str:
     """Command line Windows will run, with ``%1`` as the file placeholder."""
-    return f'"{_interpreter()}" -m hth.cli check --path "%1" --open'
+    return f'{command_prefix()} check --path "%1" --open'
 
 
 def current() -> ShellVerb:
@@ -51,7 +43,7 @@ def install() -> ShellVerb:
     command = build_command()
     ok = registry.write_value("HKCU", MENU_KEY, "", MENU_LABEL, registry.winreg.REG_SZ)
     ok = ok and registry.write_value(
-        "HKCU", MENU_KEY, "Icon", _interpreter(), registry.winreg.REG_SZ
+        "HKCU", MENU_KEY, "Icon", str(interpreter_path()), registry.winreg.REG_SZ
     )
     ok = ok and registry.write_value(
         "HKCU", MENU_KEY + r"\command", "", command, registry.winreg.REG_SZ

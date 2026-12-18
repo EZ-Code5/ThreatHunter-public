@@ -356,6 +356,55 @@ def test_prune_keeps_recent_rows(conn):
 # --------------------------------------------------------------------------
 
 
+def test_upgrade_preserves_real_v26_links_and_marks_unknown_history(tmp_path, monkeypatch):
+    from contextlib import closing
+    from sqlite3 import connect
+
+    monkeypatch.setattr(config, "PATHS", config.Paths(tmp_path / "data"))
+    target = tmp_path / "data" / "hunter.db"
+    files = db._migration_files()
+    with db.session(target) as connection:
+        with monkeypatch.context() as old:
+            old.setattr(db, "_migration_files", lambda: files[:26])
+            assert db.migrate(connection) == 26
+        connection.execute("INSERT INTO scan_runs(kind,started_at) VALUES ('quick','then')")
+        connection.execute(
+            "INSERT INTO findings(dedupe_key,module,severity,title,first_seen,last_seen,status,scan_id)"
+            " VALUES ('existing','threatscan','high','Observed','then','then','resolved',1)"
+        )
+    with db.session(target) as connection:
+        with monkeypatch.context() as failure:
+            failure.setattr(db, "backup_database", lambda conn: None)
+            with pytest.raises(RuntimeError, match="backup"):
+                db.migrate(connection)
+            assert connection.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert db.migrate(connection) == len(files)
+        assert connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert not connection.execute("PRAGMA foreign_key_check").fetchall()
+        assert connection.execute("SELECT title FROM scan_observations").fetchone()[0] == "Observed"
+        assert connection.execute("SELECT expected_findings FROM scan_runs").fetchone()[0] is None
+        row = connection.execute("SELECT status, decision_at FROM findings").fetchone()
+        assert tuple(row) == ("resolved", None)
+    backup, = (config.PATHS.backup_dir / "db").glob("hunter-v26-*.db")
+    with closing(connect(backup)) as original:
+        assert original.execute("PRAGMA user_version").fetchone()[0] == 26
+        assert original.execute("SELECT status FROM findings").fetchone()[0] == "resolved"
+
+
+def test_failed_migration_can_be_retried_without_partial_ddl(tmp_path, monkeypatch):
+    import sqlite3
+
+    file = tmp_path / "001_init.sql"
+    file.write_text("CREATE TABLE demo(id INTEGER); INVALID;", encoding="utf-8")
+    monkeypatch.setattr(db, "MIGRATIONS_DIR", tmp_path)
+    with db.session(tmp_path / "test.db") as connection:
+        with pytest.raises(sqlite3.OperationalError):
+            db.migrate(connection)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 0
+        file.write_text("CREATE TABLE demo(id INTEGER);", encoding="utf-8")
+        assert db.migrate(connection) == 1
+
+
 def test_migration_backs_up_first(tmp_path):
     """A v1 database must be copied before the schema is upgraded."""
     from hth.migrations import __doc__ as _docs  # noqa: F401 - ensure package import

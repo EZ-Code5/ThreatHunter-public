@@ -23,11 +23,21 @@
   <div class="card"><span class="card-label">Files inspected</span>
     <span class="card-value">{{ run['files_scanned'] }}</span></div>
   <div class="card"><span class="card-label">Findings</span>
-    <span class="card-value">{{ findings|length }}</span></div>
+    <span class="card-value">{{ findings|length if complete else '—' }}</span></div>
   <div class="card"><span class="card-label">Files with YARA hits</span>
-    <span class="card-value">{{ hits|length }}</span></div>
+    <span class="card-value">{{ hit_count if complete else '—' }}</span></div>
 </section>
 
+{% if not complete %}
+<div class="banner warn">
+  Incomplete history. Only retained observations are shown.
+  {% if run.state == 'done' and run.expected_findings is none %}
+    This scan predates per-run snapshots. Earlier matches cannot be reconstructed reliably.
+  {% elif run.state == 'done' %}
+    Recorded {{ findings|length }} of {{ run.expected_findings }} observations so far.
+  {% endif %}
+</div>
+{% endif %}
 {% if run['error'] %}
 <div class="banner err">{{ run['error'] }}</div>
 {% endif %}
@@ -53,7 +63,7 @@
 <section class="panel">
   <div class="panel-head">
     <h2>Findings from this run</h2>
-    <span class="muted small">Matched or re-confirmed during this window</span>
+    <span class="muted small">Observations from this scan</span>
   </div>
   {% if findings %}
   <table class="grid compact">
@@ -65,13 +75,16 @@
         <td>
           <div class="finding-title">{{ row['title'] }}</div>
           <div class="finding-desc">{{ row['description'] }}</div>
+          {% if row.evidence and row.evidence != '{}' %}
+          <details><summary>Evidence at scan time</summary><pre>{{ row.evidence }}</pre></details>
+          {% endif %}
         </td>
         <td class="muted nowrap small">{{ row['last_seen'] }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
-  {% else %}
+  {% elif complete and not unavailable %}
   <p class="empty">
     This run did not raise or re-confirm any findings.
     {% if known_findings %}
@@ -81,13 +94,15 @@
     were not re-reported. Check that list before concluding the machine is clean.
     {% endif %}
   </p>
+  {% else %}
+  <p class="empty">No observations are recorded here. Check coverage above.</p>
   {% endif %}
 </section>
 
 <section class="panel">
   <div class="panel-head">
     <h2>Files with YARA matches</h2>
-    <span class="muted small">From the incremental scan cache for this window</span>
+    <span class="muted small">Showing {{ hits|length }} of {{ hit_count }} recorded files</span>
   </div>
   {% if hits %}
   <table class="grid compact">
@@ -103,8 +118,10 @@
       {% endfor %}
     </tbody>
   </table>
-  {% else %}
+  {% elif complete and not unavailable %}
   <p class="empty">No file in this run matched a YARA rule.</p>
+  {% else %}
+  <p class="empty">No file matches were recorded.</p>
   {% endif %}
 </section>
 {% endblock %}
