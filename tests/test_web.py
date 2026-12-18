@@ -766,6 +766,57 @@ def test_event_logs_page_shows_last_forensics_job(authed):
             conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
 
 
+def test_dashboard_shows_system_protection_tile(authed):
+    from hth.collectors.common import upsert_state
+
+    with db.session() as conn:
+        upsert_state(
+            conn,
+            "system_restore_enabled",
+            "restore_health",
+            "ok",
+            {"enabled": True, "note": "System Restore is enabled (registry)"},
+        )
+        upsert_state(
+            conn,
+            "vss_service",
+            "restore_health",
+            "ok",
+            {"state": "Running", "start_type": "Manual", "note": "VSS service Running (Manual)"},
+        )
+        upsert_state(
+            conn,
+            "shadow_storage",
+            "restore_health",
+            "ok",
+            {
+                "used": 1024**3,
+                "max": 4 * 1024**3,
+                "count": 1,
+                "note": "1.0 GiB used of 4.0 GiB across 1 volume(s)",
+            },
+        )
+        upsert_state(
+            conn,
+            "latest_restore_point",
+            "restore_health",
+            "unavailable",
+            {"note": "needs administrator rights (access denied)"},
+        )
+    try:
+        body = authed.get("/").text
+        assert "Restore health" in body
+        assert "Restore: Enabled" in body
+        assert "Running (Manual)" in body
+        assert "1.0 GiB / 4.0 GiB" in body
+        assert "Latest restore point:" in body
+        assert "Unavailable" in body
+        assert "needs administrator rights (access denied)" in body
+    finally:
+        with db.session() as conn:
+            conn.execute("DELETE FROM security_state WHERE area = 'restore_health'")
+
+
 def test_domain_reputation_route_is_soft_without_a_key(authed, monkeypatch):
     monkeypatch.setattr("hth.web.routes.secrets.get_secret", lambda name: None)
     response = authed.post(

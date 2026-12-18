@@ -195,6 +195,18 @@
     <span class="card-value">{{ persistence_stats['total'] }}</span>
     <span class="card-sub">{{ persistence_stats['unsigned'] }} unsigned or invalid</span>
   </div>
+  <div class="card wide" id="restore-health">
+    <span class="card-label">Restore health</span>
+    <span class="card-value small" title="{{ restore.enabled.note }}">Restore: {{ restore.enabled.label }}</span>
+    <span class="card-sub">
+      VSS: <span title="{{ restore.vss.note }}">{{ restore.vss.label }}</span> &middot;
+      Shadow storage: <span title="{{ restore.storage.note }}">{{ restore.storage.label }}</span>
+    </span>
+    <span class="card-sub">
+      Latest restore point: <span title="{{ restore.point.note }}">{{ restore.point.label }}</span>
+      {% if restore.checked %}&middot; checked {{ restore.checked_at|age }}{% endif %}
+    </span>
+  </div>
   <div class="card wide">
     <span class="card-label">Last completed run</span>
     {% if last_job %}

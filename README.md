@@ -95,7 +95,7 @@ without displaying keys; other feeds continue and cached indicators stay in plac
 
 1. Close the previous app after outstanding jobs finish. Start `run.bat` from the
    checkout you want to keep. First use upgrades the database to the current schema
-   (v36 at 1.46.0). It saves a pre-upgrade copy in
+   (v36 at 1.47.0). It saves a pre-upgrade copy in
    `%LOCALAPPDATA%\HomeThreatHunter\backups\db`. Keep the copy if you may need to return
    to an earlier version. Older code cannot open a newer schema.
 2. Open **Settings → Background runs** and select **Check Windows results**. For each
@@ -142,6 +142,12 @@ offline. A match is a medium finding, never a block or removal.
 A provider DLL outside the Windows directory, or one that is unsigned/invalid, is medium; a
 known third-party signer or a missing DLL is low. Microsoft and valid catalog entries are
 silent, and a clean catalog auto-resolves the finding. No provider is removed or disabled.
+
+**Restore health** (`restore_health`) - a read-only dashboard tile showing whether System
+Restore is enabled in the registry, the VSS service state, shadow-copy storage used/maximum
+and the latest restore point. It is informational only: nothing is changed and no finding is
+raised. Shadow storage and restore points need administrator rights on Windows and show
+`unavailable` unelevated, while the registry and VSS values still appear.
 
 **Persistence auditor** (`persistence`) - 600+ auto-start artefacts across 16
 locations, including **Print Monitors**, **LSA Security/Authentication/Notification
@@ -592,6 +598,8 @@ installed until phase 6 (and then only if you press the button).
 * **Amcache needs administrator rights and the optional `regipy` parser.** A missing
   parser or unreadable hive is reported as unavailable and marks the job partial;
   only a readable hive with no records is treated as empty. USB history runs separately.
+* **Shadow storage and restore points need admin.** The Restore health tile reports
+  them as `unavailable` when unelevated instead of prompting for UAC.
 * **Software updates are not undoable.** The Update buttons install the newer version with
   winget after a confirmation; they do not elevate, and an installer that needs admin will
   ask itself. A failed attempt is recorded in Recent update attempts, not retried. A batch
